@@ -1,0 +1,96 @@
+name: tauri-poc
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'desktop-tauri/**'
+      - '.github/workflows/tauri-poc.yml'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "desktop-tauri/src-tauri -> target"
+      - name: Install CLI
+        working-directory: desktop-tauri
+        run: npm install --no-audit --no-fund
+      - name: Build
+        working-directory: desktop-tauri
+        run: npx tauri build
+      - name: Collect
+        shell: bash
+        working-directory: desktop-tauri
+        run: |
+          mkdir -p out
+          find src-tauri/target -type f \( -name "*.exe" -o -name "*.msi" \) -path "*bundle*" -exec cp {} out/ \;
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iris-tauri-windows
+          path: desktop-tauri/out/**
+
+  macos-arm64:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "desktop-tauri/src-tauri -> target"
+      - name: Install CLI
+        working-directory: desktop-tauri
+        run: npm install --no-audit --no-fund
+      - name: Build
+        working-directory: desktop-tauri
+        run: npx tauri build
+      - name: Collect
+        working-directory: desktop-tauri
+        run: |
+          mkdir -p out
+          find src-tauri/target -type f -name "*.dmg" -path "*bundle*" -exec cp {} out/ \;
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iris-tauri-macos-arm64
+          path: desktop-tauri/out/**
+
+  macos-x64:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "desktop-tauri/src-tauri -> target"
+      - name: Install CLI
+        working-directory: desktop-tauri
+        run: npm install --no-audit --no-fund
+      - name: Build
+        working-directory: desktop-tauri
+        run: npx tauri build --target x86_64-apple-darwin
+      - name: Collect
+        working-directory: desktop-tauri
+        run: |
+          mkdir -p out
+          find src-tauri/target -type f -name "*.dmg" -path "*bundle*" -exec cp {} out/ \;
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iris-tauri-macos-x64
+          path: desktop-tauri/out/**
