@@ -24,7 +24,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build
         working-directory: desktop-tauri
-        run: npx tauri build
+        run: npx tauri build --bundles nsis
       - name: Collect
         shell: bash
         working-directory: desktop-tauri
@@ -53,7 +53,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build
         working-directory: desktop-tauri
-        run: npx tauri build
+        run: npx tauri build --bundles dmg
       - name: Collect
         working-directory: desktop-tauri
         run: |
@@ -83,7 +83,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build
         working-directory: desktop-tauri
-        run: npx tauri build --target x86_64-apple-darwin
+        run: npx tauri build --target x86_64-apple-darwin --bundles dmg
       - name: Collect
         working-directory: desktop-tauri
         run: |

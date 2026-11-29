@@ -15,7 +15,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis",
+      "dmg"
+    ],
     "copyright": "© Iris",
     "shortDescription": "语义感知的端侧照片编辑器",
     "icon": [
