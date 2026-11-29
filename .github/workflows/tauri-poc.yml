@@ -32,6 +32,17 @@ jobs:
           mkdir -p out
           find src-tauri/target -type f \( -name "*.exe" -o -name "*.msi" \) -path "*bundle*" -exec cp {} out/ \;
           ls -lh out
+      - name: Manifest
+        shell: bash
+        working-directory: desktop-tauri
+        run: |
+          {
+            echo "== packaged binaries =="
+            find src-tauri/target -path "*bundle*" -type f -exec ls -l {} \;
+            echo "== app internals =="
+            find src-tauri/target -type d -name "*.app" -exec ls -lR {} \; 2>/dev/null | head -40
+          } > out/manifest.txt 2>&1
+          cat out/manifest.txt
       - uses: actions/upload-artifact@v4
         with:
           name: iris-tauri-windows
@@ -60,6 +71,17 @@ jobs:
           mkdir -p out
           find src-tauri/target -type f -name "*.dmg" -path "*bundle*" -exec cp {} out/ \;
           ls -lh out
+      - name: Manifest
+        shell: bash
+        working-directory: desktop-tauri
+        run: |
+          {
+            echo "== packaged binaries =="
+            find src-tauri/target -path "*bundle*" -type f -exec ls -l {} \;
+            echo "== app internals =="
+            find src-tauri/target -type d -name "*.app" -exec ls -lR {} \; 2>/dev/null | head -40
+          } > out/manifest.txt 2>&1
+          cat out/manifest.txt
       - uses: actions/upload-artifact@v4
         with:
           name: iris-tauri-macos-arm64
@@ -90,6 +112,17 @@ jobs:
           mkdir -p out
           find src-tauri/target -type f -name "*.dmg" -path "*bundle*" -exec cp {} out/ \;
           ls -lh out
+      - name: Manifest
+        shell: bash
+        working-directory: desktop-tauri
+        run: |
+          {
+            echo "== packaged binaries =="
+            find src-tauri/target -path "*bundle*" -type f -exec ls -l {} \;
+            echo "== app internals =="
+            find src-tauri/target -type d -name "*.app" -exec ls -lR {} \; 2>/dev/null | head -40
+          } > out/manifest.txt 2>&1
+          cat out/manifest.txt
       - uses: actions/upload-artifact@v4
         with:
           name: iris-tauri-macos-x64
