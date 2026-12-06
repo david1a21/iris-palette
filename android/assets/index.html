@@ -7852,7 +7852,7 @@ function setSimple(v){
 }
 /* v1.0.38：消除笔与「自动主体检测虚化」效果还不够稳定，入口一律灰掉并说明原因。
    代码全部保留，改回 true 即可完整恢复；其余像素效果与全部虚化能力照常可用。 */
-var HEAL_ON=false, AUTO_BOKEH_ON=false;
+var HEAL_ON=true, AUTO_BOKEH_ON=false;
 /* ============================================================
    v1.0.85 · 光场功能隐藏开关
    用户原话：「隐藏掉光场功能，现在太难用了」。
@@ -7862,7 +7862,7 @@ var HEAL_ON=false, AUTO_BOKEH_ON=false;
    想恢复：把下面这个 false 改回 true，并把 TOOLS 里那一项放回去即可。
    ============================================================ */
 var LF_VISIBLE=false;
-var OFF_HINT_HEAL='消除暂不支持 · 修复效果还不够稳定，打磨完成后恢复';
+var OFF_HINT_HEAL='消除已恢复 · 在照片上涂过要去掉的东西，松手即按周围纹理补全';
 var OFF_HINT_BOKEH='自动主体检测暂不支持 · 识别与边缘还不够稳定；可启用「MediaPipe 人像增强包（测试版）」用 AI 人像蒙版驱动虚化，或改用「涂抹选取主体 / 虚化区域」';
 const $ = s => document.querySelector(s);
 const cropEd = $('#cropEd');
@@ -11317,6 +11317,8 @@ uniform sampler2D u_fxBrush1, u_fxBrush2, u_fxBrush3, u_fxBrush4;
 uniform float u_fxBrushOn, u_fxBrushStrength, u_healBrushOn;
 uniform sampler2D u_healField;
 uniform float u_healFieldOn;
+uniform sampler2D u_healGen;
+uniform float u_healGenOn;
 uniform vec2 u_fxBrushCenter, u_brushDir;
 /* 语义渲染：matte（skin / sky / hair / highlight）+ 两轴与区域权重 */
 uniform sampler2D u_matte;
@@ -11749,15 +11751,23 @@ vec3 brushSample(vec2 uv, vec2 p, float t, vec2 ctr){
        若设备纹理单元不足 11 个，退化成 8 方向 × 5 步射线找最近已知像素。 */
     vec2 hs=fitScale();
     vec3 hcol=vec3(0.0);
-    if(u_healFieldOn>0.5){
+    if(u_healGenOn>0.5){
+      /* 2.0.1 · MI-GAN 生成层优先：洞里的像素由模型整块重画，
+         这里只做一次采样，不再沿导向场拖尾。 */
+      hcol=texture2D(u_healGen,clamp(p,0.0,1.0)).rgb;
+    } else if(u_healFieldOn>0.5){
       vec4 hf=texture2D(u_healField,clamp(p,0.0,1.0));
       float hbx=floor(hf.r*255.0+0.5), hlx=floor(hf.g*255.0+0.5);
       float hby=floor(hf.b*255.0+0.5), hly=floor(hf.a*255.0+0.5);
       vec2 hS=vec2((hbx*256.0+hlx)/65535.0,(hby*256.0+hly)/65535.0);
       vec2 hd=hS-p;
+      float hlen=length(hd);
+      if(hlen>0.28) hd*=0.28/hlen;      /* 超远位移截断，防止整块结构被搬错位置 */
       vec3 hc0=src(clamp(uv+hd*hs,0.0,1.0));
+      /* 2.0.1 · 拉丝根因：采样偏移 ht 随 |hd| 一起放大，位移越远摊得越开，
+         看起来就是沿位移方向拖出一条尾巴。改成固定半径，只做块内去噪。 */
       vec2 hn=normalize(hd+vec2(0.00013,0.00007));
-      vec2 ht=vec2(-hn.y,hn.x)*(0.004+0.010*length(hd));
+      vec2 ht=vec2(-hn.y,hn.x)*0.0042;
       vec3 hc1=src(clamp(uv+(hd+ht)*hs,0.0,1.0));
       vec3 hc2=src(clamp(uv+(hd-ht)*hs,0.0,1.0));
       vec3 hc3=src(clamp(uv+hd*0.88*hs,0.0,1.0));
@@ -11898,7 +11908,12 @@ ${FX_CODE}
     if(m2>0.004) orig=mix(orig,brushSample(uv,mp,2.0,u_fxBrushCenter),clamp(m2*k,0.0,1.0));
     if(m3>0.004) orig=mix(orig,brushSample(uv,mp,3.0,u_fxBrushCenter),clamp(m3*k,0.0,1.0));
     if(m4>0.004) orig=mix(orig,brushSample(uv,mp,4.0,u_fxBrushCenter),clamp(m4*k,0.0,1.0));
-    if(m5>0.004) orig=mix(orig,brushSample(uv,mp,5.0,u_fxBrushCenter),clamp(m5*k,0.0,1.0));
+    if(m5>0.004){
+      vec3 h5=brushSample(uv,mp,5.0,u_fxBrushCenter);
+      /* 有生成层时整块替换（模型结果已经是完整图像，不需要再与原图混） */
+      /* 生成层是一整张完整图像（洞外就是原像素），直接替换即可，不做半透明混合 */
+      orig=(u_healGenOn>0.5)?h5:mix(orig,h5,clamp(m5*k,0.0,1.0));
+    }
   }
 
   vec2 off=1.5/u_outSize;
@@ -12118,6 +12133,20 @@ if(healFieldAvailable){
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,
     new Uint8Array([0,0,0,0]));
   gl.uniform1i(gl.getUniformLocation(prog,'u_healField'),10);
+  gl.activeTexture(gl.TEXTURE0);
+}
+/* ---------- 消除生成层（TEXTURE11 · MI-GAN） ---------- */
+const healGenTex=healFieldAvailable?gl.createTexture():null;
+let healGenOn=false;
+if(healFieldAvailable){
+  gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D,healGenTex);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,
+    new Uint8Array([0,0,0,0]));
+  gl.uniform1i(gl.getUniformLocation(prog,'u_healGen'),11);
   gl.activeTexture(gl.TEXTURE0);
 }
 const MASK_VIZ_RGB=[[255,214,10],[50,173,230],[255,55,95]];
@@ -13252,6 +13281,146 @@ function clearHeal(){
      线性时间求「每个洞像素 → 最近已知像素」的初始场。
    这里不复制颜色，只求「源坐标场」，颜色交给 GPU 从原图全分辨率采样。
    ============================================================ */
+/* ============================================================
+   2.0.1 · 离线消除引擎（MI-GAN · onnxruntime-web）
+   输入约定（这一段是踩坑踩出来的，别改）：
+     [mask, R, G, B] 四通道，NCHW
+     mask = keep - 0.5   —— 已知区域 +0.5，洞 -0.5。用 ±1 会让模型输出整片黑，
+           因为它训练时 mask 就是 0/1 居中，不是 [-1,1]。
+     RGB  = (v/127.5 - 1) * keep —— 洞内清零
+     输出  = (v + 1) * 127.5
+   首次调用才加载 27MB 模型，之后常驻。
+   ============================================================ */
+const HEAL_AI={sess:null,ort:null,pending:null,canvas:null,busy:false,lastMs:0};
+function healAIInit(){
+  if(HEAL_AI.sess) return Promise.resolve(HEAL_AI.sess);
+  if(HEAL_AI.pending) return HEAL_AI.pending;
+  HEAL_AI.pending=(async()=>{
+    const ort=await import('./ort/ort.min.mjs');
+    try{ ort.env.wasm.wasmPaths='./ort/'; }catch(e){}
+    try{ ort.env.wasm.numThreads=1; }catch(e){}
+    const buf=await (await fetch('./models/migan.onnx')).arrayBuffer();
+    HEAL_AI.sess=await ort.InferenceSession.create(new Uint8Array(buf),{executionProviders:['wasm']});
+    HEAL_AI.ort=ort;
+    return HEAL_AI.sess;
+  })();
+  return HEAL_AI.pending;
+}
+function healAIToast(t){
+  try{ if(typeof toast==='function') toast(t); }catch(e){}
+}
+async function healAIRun(){
+  const src=LIVE.texSource||LIVE.still; if(!src) return false;
+  if(!healStrokes().length){ healGenOn=false; return false; }
+  const N=MASK_N, hd=rasterHeal();
+  let x0=N,y0=N,x1=-1,y1=-1;
+  for(let y=0;y<N;y++) for(let x=0;x<N;x++){
+    if(hd[(y*N+x)*4]>28){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
+  }
+  if(x1<0){ healGenOn=false; return false; }
+  const m=Math.max(4,Math.round(Math.max(x1-x0,y1-y0)*0.35)+3);
+  x0=Math.max(0,x0-m); y0=Math.max(0,y0-m); x1=Math.min(N-1,x1+m); y1=Math.min(N-1,y1+m);
+  const W=src.width||src.naturalWidth, H=src.height||src.naturalHeight;
+  const rx=Math.max(0,Math.round(x0/N*W)), ry=Math.max(0,Math.round(y0/N*H));
+  const rw=Math.max(2,Math.min(W-rx,Math.round((x1-x0+1)/N*W)));
+  const rh=Math.max(2,Math.min(H-ry,Math.round((y1-y0+1)/N*H)));
+  const S=512, k=Math.min(S/rw,S/rh);
+  const iw=Math.max(2,Math.round(rw*k)), ih=Math.max(2,Math.round(rh*k));
+  const ox0=(S-iw)>>1, oy0=(S-ih)>>1;
+  const c=document.createElement('canvas'); c.width=c.height=S;
+  const cx=c.getContext('2d',{willReadFrequently:true});
+  cx.imageSmoothingQuality='high';
+  try{ cx.drawImage(src,rx,ry,rw,rh,ox0,oy0,iw,ih); }catch(e){ return false; }
+  /* 补边：用边缘像素向外延伸，绝不把整幅画拉伸当背景（会把主体颜色带进条件里） */
+  cx.drawImage(c,ox0,oy0,iw,1,0,0,S,oy0);
+  cx.drawImage(c,ox0,oy0+ih-1,iw,1,0,oy0+ih,S,S-(oy0+ih));
+  cx.drawImage(c,ox0,oy0,1,ih,0,oy0,ox0,ih);
+  cx.drawImage(c,ox0+iw-1,oy0,1,ih,ox0+iw,oy0,S-(ox0+iw),ih);
+  const id=cx.getImageData(0,0,S,S).data;
+  /* 遮罩：白 = 要重画的洞 */
+  const hm=document.createElement('canvas'); hm.width=hm.height=N;
+  const hx=hm.getContext('2d'); const himd=hx.createImageData(N,N);
+  for(let i=0;i<N*N;i++){ const v=hd[i*4]; himd.data[i*4]=v; himd.data[i*4+1]=v; himd.data[i*4+2]=v; himd.data[i*4+3]=255; }
+  hx.putImageData(himd,0,0);
+  const mc=document.createElement('canvas'); mc.width=mc.height=S;
+  const mx=mc.getContext('2d',{willReadFrequently:true});
+  mx.fillStyle='#000'; mx.fillRect(0,0,S,S);
+  mx.drawImage(hm,x0,y0,x1-x0+1,y1-y0+1,ox0,oy0,iw,ih);
+  const md=mx.getImageData(0,0,S,S).data;
+  let hole=new Uint8Array(S*S);
+  for(let i=0;i<S*S;i++) hole[i]=md[i*4]>40?1:0;
+  /* 两次 3×3 膨胀：吃掉笔触边缘残留的物体像素（grow 参数） */
+  for(let pass=0;pass<2;pass++){
+    const t=hole.slice();
+    for(let y=1;y<S-1;y++) for(let x=1;x<S-1;x++){
+      const i=y*S+x; if(t[i]) continue;
+      if(t[i-1]||t[i+1]||t[i-S]||t[i+S]||t[i-S-1]||t[i-S+1]||t[i+S-1]||t[i+S+1]) hole[i]=1;
+    }
+  }
+  /* 羽化：3×3 box blur 两遍，让洞边界是渐变的（硬边会让模型在边界吐出块状异色） */
+  let alpha=new Float32Array(S*S);
+  for(let i=0;i<S*S;i++) alpha[i]=hole[i]?1:0;
+  /* 与独立版一致：硬边（两次 3×3 膨胀已足够），不做 blur */
+  const ch=new Float32Array(4*S*S);
+  for(let i=0;i<S*S;i++){
+    const keep=1-alpha[i];
+    ch[i]=keep-0.5;   /* 独立版语义：洞内 -0.5、洞外 +0.5 */
+    ch[S*S+i]=(id[i*4]/127.5-1)*keep;
+    ch[2*S*S+i]=(id[i*4+1]/127.5-1)*keep;
+    ch[3*S*S+i]=(id[i*4+2]/127.5-1)*keep;
+  }
+  const t0=(typeof performance!=='undefined'?performance.now():Date.now());
+  const sess=await healAIInit();
+  const ort=HEAL_AI.ort;
+  const out=await sess.run({gen_input:new ort.Tensor('float32',ch,[1,4,S,S])});
+  const r=out.gen_output||out[Object.keys(out)[0]];
+  const d=r.data, dims=r.dims;
+  const oh=dims[2], ow=dims[3], plane=ow*oh, kx=ow/S, ky=oh/S;
+  const oc=document.createElement('canvas'); oc.width=iw; oc.height=ih;
+  const ocx=oc.getContext('2d'); const imgd=ocx.createImageData(iw,ih);
+  for(let y=0;y<ih;y++) for(let x=0;x<iw;x++){
+    const sy=Math.min(oh-1,Math.round((y+oy0)*ky));
+    const sx=Math.min(ow-1,Math.round((x+ox0)*kx));
+    const si=sy*ow+sx, di=y*iw+x;
+    for(let k2=0;k2<3;k2++){
+      const v=(d[k2*plane+si]+1)*127.5;
+      imgd.data[di*4+k2]=v<0?0:v>255?255:v;
+    }
+    /* 洞外透明：合成时只覆盖洞里，边缘用羽化 alpha 自然过渡 */
+    imgd.data[di*4+3]=Math.round(alpha[sy*S+sx]*255);
+  }
+  ocx.putImageData(imgd,0,0);
+  if(!HEAL_AI.canvas) HEAL_AI.canvas=document.createElement('canvas');
+  const gc=HEAL_AI.canvas; gc.width=W; gc.height=H;
+  const g2=gc.getContext('2d');
+  g2.clearRect(0,0,W,H);
+  try{ g2.drawImage(src,0,0,W,H); }catch(e){}
+  g2.drawImage(oc,0,0,iw,ih,rx,ry,rw,rh);
+  gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D,healGenTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,gc);
+  gl.activeTexture(gl.TEXTURE0);
+  healGenOn=true;
+  HEAL_AI.lastMs=Math.round((typeof performance!=='undefined'?performance.now():Date.now())-t0);
+  render();
+  return true;
+}
+let healAIJob=0;
+function healAITry(){
+  if(!healFieldAvailable||!healStrokes().length) return;
+  const job=++healAIJob;
+  const first=!HEAL_AI.sess;
+  healAIToast(first?'正在加载消除模型（首次约 27MB）…':'正在重建纹理…');
+  healAIRun().then(ok=>{
+    if(job!==healAIJob) return;
+    if(ok) healAIToast('消除完成 · '+HEAL_AI.lastMs+' ms');
+    else healAIToast('消除未生效，已回退到纹理补全');
+  }).catch(e=>{
+    if(job!==healAIJob) return;
+    healGenOn=false;
+    healAIToast('消除引擎不可用：'+(e&&e.message?e.message:'未知错误'));
+  });
+}
 function buildHealField(healData,fast){
   if(!healFieldAvailable||!healData) return;
   const N=HEAL_N,n=N*N;
@@ -13839,6 +14008,7 @@ function setUniforms(o){
   u1('u_fxBrushStrength',state.brushStrength);
   u1('u_healBrushOn',(maskPaintAvailable&&healStrokes().length&&!o.noFx)?1:0);
   u1('u_healFieldOn',(healFieldAvailable&&healStrokes().length&&!o.noFx)?1:0);
+  u1('u_healGenOn',(healGenOn&&!o.noFx)?1:0);
   const bd=brushMotionDir(); u2('u_brushDir',bd[0],bd[1]);
   /* 径向中心：从尾部反向查找，不复制整条笔迹数组 */
   let rad=null;
@@ -22939,7 +23109,7 @@ function buildElements(p){
   a.append(fxRow);
   if(!HEAL_ON){
     const n=document.createElement('div'); n.className='off-note';
-    n.innerHTML='ⓘ <b>消除暂不支持</b>：修复效果还不够稳定，打磨完成后恢复；其余像素效果照常可用。';
+    n.innerHTML='ⓘ <b>消除笔</b>：涂过的地方会用周围相似纹理补上；大面积规则纹理（砖墙、栏杆）仍会有近似感，可分几次涂。';
     a.append(n);
   }
   if(brushMode==='brush'){
@@ -25224,7 +25394,7 @@ Object.defineProperty(window,'GUIDE_CHAPTERS',{configurable:true,get:function(){
    +'切到「◐ 形状渐变」可回到传统的线性 / 径向渐变（含「在照片上点中心」与折叠的精确数值），两种来源各自的参数都会保留。'
    +'<br>「元素」页的四种像素效果（马赛克 / 柔焦 / 动态 / 径向模糊）同样支持<b>直接在照片上涂抹</b>：选一种后拖着刷，'
    +'笔刷大小与强度可调，可撤销上一笔、一键清除；原来的「点一下放个圆」也保留。'
-   +'<br><b>消除（v1.0.38 起暂不支持）</b>：这排效果里的第 5 个按钮已置灰，点它会说明原因，'
+   +'<br><b>消除（2.0.1 起恢复可用）</b>：这排效果里的第 5 个按钮已重新开放，'
    +'旁边常驻一行小字「修复效果还不够稳定，打磨完成后恢复」；其余四种像素效果照常可用。'
    +'旧存档里的消除笔迹仍会正常渲染，也能用「清除消除笔迹」清掉。'
    +'<br>下面是<b>保留的实现原理</b>（恢复后按此工作）：它不是模糊也不是马赛克，参照了几套开源图像修复算法：'
@@ -30985,6 +31155,8 @@ const IP={
     try{ buildPanel(true); }catch(err){}
     this.rangeKey='';
     render(); this.syncHud(true); this.paintVis();
+    /* 松手瞬间触发离线消除（消除笔 5 号） */
+    try{ if(d.st&&d.st.type===5) healAITry(); }catch(err){}
     return true;
   },
   finish(){
@@ -32846,7 +33018,7 @@ function buildCmdItems(){
   const push=(type,icon,name,desc,key,hint,run)=>items.push({type,icon,name,desc,key:key||'',hint:hint||'',run});
   cmdActions().forEach(a=>push(a.type||'操作',a.icon,a.name,a.desc,a.key,a.hint,a.run));
   TOOLS.forEach(t=>push('工具','◈',t.name,(PANEL_META[t.id]||[])[1]||'',t.id,'',()=>gotoTool(t.id)));
-  push('操作','◇','消除','暂不支持 · 修复效果还在打磨','heal 消除 修复 去水印','',()=>openHeal());
+  push('操作','◇','消除','涂抹笔 · 松手按周围纹理补全','heal 消除 修复 去水印','',()=>openHeal());
   push('操作','↺','清除消除笔迹','只清掉消除笔，不碰文字贴纸与其他像素效果','clear heal','',()=>{clearHeal();toast('已清除全部消除笔迹');});
   ADJ.forEach(([g,k,label])=>push('参数','≡',label,g+' 类调整',k,'',()=>gotoParam(label,g,k)));
   FILTERS.forEach(f=>push('滤镜','✦',f.name,f.group+' 分类 · 应用到当前层',f.group,'',()=>applyFilterGlobal(f.name)));

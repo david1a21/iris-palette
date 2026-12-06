@@ -402,6 +402,9 @@ public class MainActivity extends Activity {
         String n = name.toLowerCase();
         if (n.endsWith(".html") || n.endsWith(".htm")) return "text/html";
         if (n.endsWith(".js")) return "application/javascript";
+        if (n.endsWith(".mjs")) return "application/javascript";
+        if (n.endsWith(".wasm")) return "application/wasm";
+        if (n.endsWith(".onnx")) return "application/octet-stream";
         if (n.endsWith(".css")) return "text/css";
         if (n.endsWith(".json")) return "application/json";
         if (n.endsWith(".png")) return "image/png";

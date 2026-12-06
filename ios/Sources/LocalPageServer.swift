@@ -121,14 +121,24 @@ final class LocalPageServer {
         let requestLine = full.components(separatedBy: "\r\n").first ?? full
         let parts = requestLine.split(separator: " ")
         let path = parts.count > 1 ? String(parts[1]) : "/"
-        let isIndex = path == "/" || path.hasPrefix("/index.html")
-
-        guard isIndex, let page = pageURL, let data = try? Data(contentsOf: page) else {
+        // 除了 index.html，还要把 models/、ort/ 这类子路径一并提供出去，
+        // 否则页面里的 fetch('./models/migan.onnx') 会拿到 404。
+        let rawPath = path.split(separator: "?").first.map(String.init) ?? path
+        let rel = rawPath == "/" ? "index.html" : String(rawPath.dropFirst())
+        guard let page = pageURL else {
             respond(client, status: "404 Not Found", type: "text/plain; charset=utf-8",
                     body: Data("not found".utf8))
             return
         }
-        respond(client, status: "200 OK", type: "text/html; charset=utf-8", body: data)
+        let baseDir = page.deletingLastPathComponent().standardizedFileURL
+        let fileURL = baseDir.appendingPathComponent(rel).standardizedFileURL
+        guard fileURL.path.hasPrefix(baseDir.path),
+              let data = try? Data(contentsOf: fileURL) else {
+            respond(client, status: "404 Not Found", type: "text/plain; charset=utf-8",
+                    body: Data("not found".utf8))
+            return
+        }
+        respond(client, status: "200 OK", type: Self.mimeType(for: rel), body: data)
     }
 
     private func respond(_ client: Int32, status: String, type: String, body: Data) {
@@ -148,6 +158,25 @@ final class LocalPageServer {
                 if n <= 0 { break }
                 offset += n
             }
+        }
+    }
+
+    /// 按扩展名给 Content-Type：wasm / mjs / onnx 这三个浏览器和 WebAssembly 都很挑，
+    /// 返回 text/plain 会让 WebAssembly.instantiateStreaming 和动态 import 直接失败。
+    static func mimeType(for path: String) -> String {
+        let ext = (path as NSString).pathExtension.lowercased()
+        switch ext {
+        case "html", "htm": return "text/html; charset=utf-8"
+        case "js", "mjs":   return "application/javascript; charset=utf-8"
+        case "wasm":        return "application/wasm"
+        case "onnx":        return "application/octet-stream"
+        case "json":        return "application/json; charset=utf-8"
+        case "css":         return "text/css; charset=utf-8"
+        case "png":         return "image/png"
+        case "jpg", "jpeg": return "image/jpeg"
+        case "svg":         return "image/svg+xml"
+        case "woff2":       return "font/woff2"
+        default:            return "application/octet-stream"
         }
     }
 }
