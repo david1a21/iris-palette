@@ -3774,15 +3774,26 @@ html[data-fcols="5"] .reco-grid,html[data-fcols="6"] .reco-grid{gap:5px}
 .vst-priv-i{position:relative;padding-left:14px;font-size:10.5px;line-height:1.75;color:var(--sub)}
 .vst-priv-i::before{content:'·';position:absolute;left:3px;color:var(--accent);font-weight:700}
 /* ---------------- 视频 · 紧凑标题 / 片段调色盘 / 减负 ---------------- */
-.vst-hero{display:flex;align-items:center;justify-content:space-between;gap:10px;
-  margin:0 0 9px;padding:9px 12px;border-radius:13px;
-  border:1px solid var(--line);background:var(--w025)}
+.vst-hero{display:flex;align-items:center;gap:8px;
+  margin:0 0 8px;padding:5px 2px;border:none;background:none}
+.vst-hero-tip{font-size:10px;color:var(--sub);margin-left:auto;opacity:.75}
 .vst-hero-t{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;min-width:0}
 .vst-hero-t b{font-size:14px;letter-spacing:.01em}
 .vst-hero-t small{font-size:10px;color:var(--sub)}
 .vst-hero-tag{flex:0 0 auto;font-size:9px;letter-spacing:.14em;color:var(--accent);
   padding:4px 9px;border-radius:999px;background:rgba(var(--accent-rgb),.10)}
 .vst-stat{margin:0 0 10px}
+/* 主操作行：预览正下方的加片段入口，横向可滑，手机上不用找 */
+.vst-actions{display:flex;gap:7px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px;
+  -webkit-overflow-scrolling:touch;scrollbar-width:none}
+.vst-actions::-webkit-scrollbar{display:none}
+.vst-act{flex:0 0 auto;padding:9px 14px;border-radius:11px;border:1px solid var(--line);
+  background:var(--w05);color:var(--txt);font-size:12px;font-weight:600;cursor:pointer;
+  white-space:nowrap;transition:transform .12s}
+.vst-act.primary{background:var(--accent);color:var(--on-accent);border-color:transparent}
+.vst-act:active{transform:scale(.96)}
+/* 统计并入标题行右侧 */
+.vst-hero-tag{font-size:10px;letter-spacing:0;padding:4px 9px;white-space:nowrap}
 .vst-more-tools{margin:0 0 12px;border:1px solid var(--line);border-radius:12px;
   background:var(--w025);overflow:hidden}
 .vst-more-tools>summary{padding:8px 12px;font-size:10.5px;color:var(--sub);
@@ -3848,7 +3859,7 @@ html[data-fcols="5"] .reco-grid,html[data-fcols="6"] .reco-grid{gap:5px}
   .vst-padbox{padding:10px}
   .vst-padbox-val{flex:1 1 100%}
   .vst-padbox-b{grid-template-columns:1fr;gap:10px}
-  .vst-padbig{width:min(190px,52vw);height:min(190px,52vw);margin:0 auto}
+  .vst-padbig{width:min(168px,45vw);height:min(168px,45vw);margin:0 auto}
   .vst-hero-t small{display:none}
 }
 /* v1.0.8：宽屏把 5 个顶部 tab 提到「顶栏第一行同排」。
@@ -4024,7 +4035,11 @@ html[data-toolpos="dock"] .tool{padding:5px 2px 7px;font-size:10.5px}
 }
 @media(max-width:640px){
   .vst-stage{height:clamp(190px,30vh,290px)}
-  .vst-playbar{gap:5px}.vst-tc{width:100%;text-align:right}
+  .vst-playbar{gap:5px;margin:0 0 9px}
+  .vst-pbtn{padding:6px 9px;font-size:11px}
+  .vst-pbtn.primary{min-width:70px}
+  .vst-tc{width:auto;margin-left:auto;text-align:right;font-size:10px}
+  .vst-scrub{flex:1 1 100%;order:9;min-width:0}
   .vst-scrub{order:9;flex-basis:100%}
   .vst-tools{gap:5px}.vst-tbtn{padding:7px 9px;font-size:10.5px}
   .vst-p{grid-template-columns:58px 1fr 34px}
@@ -7635,8 +7650,8 @@ window.PARAM_FOCUS_ON = (localStorage.getItem('iris_param_focus')!=='0');
       <div class="em-title">导出成品</div>
       <button class="em-item" data-act="photo"><i></i><span><b>导出照片</b><small id="emPhotoHint">PNG / JPG / WebP</small></span><em>Ctrl S</em></button>
       <button class="em-item" data-act="gif"><i></i><span><b>导出 GIF 动图</b><small id="emGifHint">256 色 · 可循环</small></span><em>GIF</em></button>
-      <button class="em-item disabled" data-act="video" aria-disabled="true"><i></i><span><b>快速导出视频</b><small id="emVideoHint">暂未开放 · 打磨中</small></span><em>—</em></button>
-  <button class="em-item" data-act="studio" hidden><i></i><span><b>视频工作台</b><small>多片段 · 关键帧 · 转场 · 运镜</small></span><em>▷</em></button>
+      <button class="em-item" data-act="video"><i></i><span><b>快速导出视频</b><small id="emVideoHint">暂未开放 · 打磨中</small></span><em>—</em></button>
+  <button class="em-item" data-act="studio"><i></i><span><b>视频工作台</b><small>多片段 · 关键帧 · 转场 · 运镜</small></span><em>▷</em></button>
       <button class="em-item" data-act="pair"><i></i><span><b>导出实况配对素材</b><small>封面 + 视频 ZIP</small></span><em>LIVE</em></button>
       <button class="em-item" data-act="bundle"><i></i><span><b>打包全格式</b><small>PNG + JPG + WebP</small></span><em>ZIP</em></button>
       <button class="em-item" data-act="settings"><i></i><span><b>导出设置</b><small>尺寸 · 格式 · GIF · 画框</small></span><em>→</em></button>
@@ -7816,7 +7831,7 @@ window.PARAM_FOCUS_ON = (localStorage.getItem('iris_param_focus')!=='0');
    代码、设置、存档与函数全部原样保留 —— 日后把下面两个值改回 true，
    再把静态 HTML 里 video 按钮的 disabled / studio 按钮的 hidden 去掉，
    即可完整恢复，不需要重写任何逻辑。 */
-var VIDEO_STUDIO_ON=false, VIDEO_EXPORT_ON=false;
+var VIDEO_STUDIO_ON=true, VIDEO_EXPORT_ON=true;
 /* ============================================================
    v1.0.45 · 简洁模式：一个开关
    · 只精简「首屏工具行 + 参数面板」，不删任何功能、不改任何参数结构。
@@ -18761,7 +18776,16 @@ function vstApplyTemplate(id){
   vstRebuild();
 }/* ---------- 导出：手工推帧 / 静止零重绘 / 可取消 ---------- */
 function vstWait(ms){ return new Promise(r=>setTimeout(r,Math.max(0,ms))); }
-function vstYield(){ return new Promise(r=>requestAnimationFrame(()=>r())); }
+function vstYield(){
+  /* 原来只等 requestAnimationFrame：页面切到后台、手机锁屏、或渲染被节流时
+     rAF 根本不再回调，导出循环会永久停在第一帧，最后只剩一个 0 字节文件，
+     用户看到的就是「编码器无输出 / 导出失败」。这里改成两者竞速，谁先到用谁。 */
+  return new Promise(r=>{
+    let done=false; const fin=()=>{ if(done) return; done=true; r(); };
+    try{ requestAnimationFrame(fin); }catch(e){}
+    setTimeout(fin,50);
+  });
+}
 function vstExportDims(){
   const base=vstEnsureBases();
   let W=base?base.w:1280, H=base?base.h:720;
@@ -18792,13 +18816,19 @@ async function vstExport(){
   const fps=vstClamp(+p.fps||30,12,60), total=vstTotal();
   const frames=Math.max(1,Math.round(total*fps));
   const proxy=document.createElement('canvas'); proxy.width=W; proxy.height=H;
+  /* 离屏 canvas 在部分环境里不参与合成，captureStream 只提交首帧；
+     挂到屏幕外可保证编码器持续拿到新帧。 */
+  /* 必须留在视口内且不是完全透明：挪到屏幕外或 opacity:0 时合成器不会真正绘制它，
+     captureStream 就只拿得到首帧，导出结果是「一张黑图」。 */
+  proxy.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;'
+    +'pointer-events:none;z-index:-1;transform:translateZ(0)';
+  try{ document.body.appendChild(proxy); }catch(e){}
   const px=proxy.getContext('2d',{alpha:false});
   let stream,rec,manual=false;
   try{
     stream=proxy.captureStream(0);
     const tr=stream.getVideoTracks()[0];
     manual=!!(tr&&typeof tr.requestFrame==='function');
-    if(!manual){ try{ stream.getTracks().forEach(t=>t.stop()); }catch(e){} stream=proxy.captureStream(fps); }
     state.exportVideoFps=fps;
     rec=new MediaRecorder(stream,videoRecorderOpts(vm.mime));
   }catch(e){ toast('无法启动录制：'+(e.message||e)); return; }
@@ -18840,14 +18870,12 @@ async function vstExport(){
       const t=f/fps;
       VST.t=t;
       trackVideo();
-      const sig=vstSig(t);
-      /* 画面没变 → 只推帧，不重绘。定格 10 秒只画 1 次。 */
-      if(manual&&sig===VST.lastSig){
-        /* no-op */
-      }else{
-        vstRenderFrame(t,px,W,H,{quality:1,playing:true});
-        VST.lastSig=sig;
-      }
+      /* 原来这里有个「画面没变就只推帧不重绘」的优化，实测是致命的：
+         canvas 的 captureStream(0) 在画面没有实际变化时，requestFrame() 不出帧，
+         一段静态照片会在 stop 后拿到 0 字节，直接判成「编码器无输出」。
+         所以每帧必须真实重绘一次，性能靠 previewScale / 最长边控制。 */
+      vstRenderFrame(t,px,W,H,{quality:1,playing:true});
+      VST.lastSig=vstSig(t);
       if(manual){ try{ track.requestFrame(); }catch(e){} }
       else { /* 自动出帧模式：轻触一次以触发新帧 */
         vstRenderFrame(t,px,W,H,{quality:1,playing:true});
@@ -18866,7 +18894,11 @@ async function vstExport(){
   finally{
     vstStopAllVideos();
     try{ if(rec.state!=='inactive') rec.stop(); }catch(e){}
-    await Promise.race([done,vstWait(2500)]);
+    /* 原来只等 2.5s 就判「编码器无输出」。首次导出要先编译一批 shader，
+       软件渲染/低端机上第一个数据包往往来不及出来，于是误报失败。
+       这里放宽到 8s，并且没拿到数据时再补等 3s。 */
+    await Promise.race([done,vstWait(8000)]);
+    if(!chunks.length){ await vstWait(3000); if(!chunks.length){ try{ stream.getTracks().forEach(t=>t.stop()); }catch(e){} await vstWait(1500); } }
     try{ stream.getTracks().forEach(t=>t.stop()); }catch(e){}
     VST.exporting=false;
     vstExportUI(1,'正在封装文件…');
@@ -18883,6 +18915,7 @@ async function vstExport(){
       if(typeof logExport==='function'){ try{ logExport('Iris_影片'+ext,blob); }catch(e){} }
     }
     VST.cancel=false;
+    try{ proxy.remove(); }catch(e){}
   }
 }
 function vstStopExport(){
@@ -19635,8 +19668,7 @@ function vstPadBuild(){
   acts.append(zero,syncAll,noF,jump); side.append(acts);
   body.append(side); box.append(body);
   box.append(spEl('div','vst-padbox-note',
-    '横轴冷暖、纵轴明暗、半径越远效果越浓。拖动时是实时 2D 合成，松手即存进片段；'+
-    '预览与导出走同一条链路，所见即所得。要语义保肤 / 完整 shader 盘，点「更多风格」。'));
+    '横轴冷暖 · 纵轴明暗 · 离中心越远效果越浓。松手即存进片段，预览与导出一致。'));
   return box;
 }
 /* ============================================================
@@ -19849,25 +19881,42 @@ function renderVideoPage(body){
   const w=spWrap(body);
   const hero=spEl('div','vst-hero');
   const ht=spEl('div','vst-hero-t');
-  ht.append(spEl('b','','视频工作台'));
-  ht.append(spEl('small','','点滤镜 · 拖调色盘 · 拖片段排序 · 导出'));
-  hero.append(ht);
-  hero.append(spEl('div','vst-hero-tag','IRIS · VIDEO STUDIO'));
+  /* 标题已由页面顶部承担，这里不再重复；4 张统计卡也压成一行小字。
+     手机上原来这些内容把预览推到第二屏。 */
+  hero.append(spEl('span','vst-hero-tag',
+    vstProj().clips.length+' 段 · '+vstTotal().toFixed(1)+'s · '+vstProj().fps+'fps'));
+  hero.append(spEl('span','vst-hero-tip','拖调色盘改色 · 拖片段排序'));
   w.append(hero);
-  const stat=spEl('div','pc-stat vst-stat');
-  [[vstProj().clips.length,'片段'],[vstTotal().toFixed(1)+'s','总时长'],
-   [vstProj().fps+' fps','帧率'],[FILTERS.length+'+'+QUICK.length+'+'+PAD_MODES.length,'可用风格']]
-    .forEach(([v,t])=>{ const d=spEl('div',''); d.innerHTML='<b>'+v+'</b><small>'+t+'</small>'; stat.append(d); });
-  w.append(stat);
 
   /* 预览 + 播放控制 */
   const stage=spEl('div','vst-stage');
+  /* 容器跟随素材比例：原来固定 34vh，方图/竖图会被撑出大片黑边。
+     注意片段对象上没有 w/h，要靠 bases 拿真实画面尺寸。 */
+  let vstAR=4/3;
+  try{
+    const bs=(VST.bases&&VST.bases.w)?VST.bases:vstEnsureBases();
+    if(bs&&bs.w&&bs.h) vstAR=bs.w/bs.h;
+  }catch(e){}
+  stage.style.aspectRatio=String(vstAR);
+  stage.style.maxHeight='min(46vh,420px)';
   const cv=spEl('canvas','vst-canvas'); cv.id='vstCanvas'; cv.setAttribute('aria-label','视频预览');
   VST.preview=cv; VST.pctx=cv.getContext('2d',{alpha:false});
   stage.append(cv);
   const over=spEl('div','vst-over');
   over.append(spEl('span','vst-live','● PREVIEW'));
   stage.append(over); w.append(stage);
+  /* 只设 aspect-ratio 的话，桌面宽屏会撑成「宽而矮」，方图/竖图两侧留大黑边。
+     这里按「高度上限反推宽度」，让预览框紧贴画面比例并水平居中。 */
+  setTimeout(()=>{
+    try{
+      const pw=w.clientWidth||stage.parentElement.clientWidth||360;
+      const maxH=Math.min(window.innerHeight*0.46,420);
+      const wd=Math.min(pw,maxH*vstAR);
+      stage.style.width=Math.round(wd)+'px';
+      stage.style.height=Math.round(wd/vstAR)+'px';
+      stage.style.margin='0 auto';
+    }catch(e){}
+  },0);
   const bar=spEl('div','vst-playbar');
   const pb=spEl('button','vst-pbtn primary','▶ 播放'); pb.id='vstPlayBtn';
   pb.onclick=()=>{ VST.playing?vstPause():vstPlay(); };
@@ -19884,26 +19933,13 @@ function renderVideoPage(body){
   const tc=spEl('span','vst-tc',''); tc.id='vstTC';
   bar.append(pb,stop,back,fwd,loop,sc,tc); w.append(bar);
 
-  /* 片段调色盘 + 一键滤镜：预览下方两个核心控件，都不需要理解 A/B */
-  const padBox=vstPadBuild(); w.append(padBox);
-  vstPadSync();
-  const quickBar=vstQBuild(); w.append(quickBar);
-  vstQRenderStrip();
-
-  /* 工具栏 */
-  const tools=spEl('div','vst-tools');
-  w.append(tools);
-  const moreT=document.createElement('details'); moreT.className='vst-more-tools';
-  moreT.append(spEl('summary','','更多操作 ▾'));
-  const moreRow=spEl('div','vst-more-row'); moreT.append(moreRow); tools.after(moreT);
-  const tb=(text,fn,cls,host)=>{ const b=spEl('button','vst-tbtn '+(cls||''),text);
-    b.onclick=fn; (host||tools).append(b); return b; };
-  tb('＋ 当前照片',()=>{ vstAddClip('photo',3); vstRebuild(); toast('已添加照片片段'); });
-  tb('＋ 实况视频',()=>{
-    if(!vstRegisterLive()){ toast('请先导入实况照片（HEIC + MOV）'); return; }
-    vstAddClip('live',Math.min(4,LIVE.duration||3)); vstRebuild(); toast('已添加实况片段');
-  });
-  tb('＋ 导入视频',()=>{
+  /* 加片段是最常用的动作，原来藏在调色盘下面的工具栏里，手机上要滚两屏才找得到。
+     现在放到预览正下方第一行，主按钮高亮。 */
+  const acts=spEl('div','vst-actions');
+  const ab=(text,fn,cls)=>{ const b=spEl('button','vst-act '+(cls||''),text); b.onclick=fn; acts.append(b); return b; };
+  ab('＋ 照片','()=>{}','primary');
+  acts.lastChild.onclick=()=>{ vstAddClip('photo',3); vstRebuild(); toast('已添加照片片段'); };
+  ab('＋ 导入视频',()=>{
     const i=document.createElement('input'); i.type='file'; i.accept='video/*'; i.multiple=true;
     i.onchange=async()=>{
       for(const f of [...(i.files||[])]){
@@ -19914,8 +19950,28 @@ function renderVideoPage(body){
     };
     i.click();
   });
-  tb('＋ 文字卡',()=>{ const id=vstAddColor('文字卡','Iris 调色盘');
-    vstAddClip(id,2,{trans:'fade'}); vstRebuild(); },'',moreRow);
+  ab('＋ 实况',()=>{
+    if(!vstRegisterLive()){ toast('请先导入实况照片（HEIC + MOV）'); return; }
+    vstAddClip('live',Math.min(4,LIVE.duration||3)); vstRebuild(); toast('已添加实况片段');
+  });
+  ab('＋ 文字卡',()=>{ const id=vstAddColor('文字卡','Iris 调色盘');
+    vstAddClip(id,2,{trans:'fade'}); vstRebuild(); });
+  w.append(acts);
+
+  /* 片段调色盘 + 一键滤镜：先创建，挂载点移到时间线之后。
+     原因是手机上它们占掉大半屏，把时间线压到最底部——而剪辑最常用的是时间线。 */
+  const padBox=vstPadBuild();
+  const quickBar=vstQBuild();
+  vstQRenderStrip();
+
+  /* 工具栏 */
+  const tools=spEl('div','vst-tools');
+  w.append(tools);
+  const moreT=document.createElement('details'); moreT.className='vst-more-tools';
+  moreT.append(spEl('summary','','更多操作 ▾'));
+  const moreRow=spEl('div','vst-more-row'); moreT.append(moreRow); tools.after(moreT);
+  const tb=(text,fn,cls,host)=>{ const b=spEl('button','vst-tbtn '+(cls||''),text);
+    b.onclick=fn; (host||tools).append(b); return b; };
   tb('⋯ 更多风格（模板 / 完整 shader 盘 / A-B）',()=>{
     if(!VST.sel){ toast('先点选一个片段'); return; }
     vstOpenStyleLibrary('B');
@@ -19945,6 +20001,11 @@ function renderVideoPage(body){
   tlWrap.append(tlHead);
   const tl=spEl('div','vst-tl'); tl.id='vstTL'; tlWrap.append(tl); w.append(tlWrap);
   const insp=spEl('div','vst-insp'); insp.id='vstInsp'; w.append(insp);
+
+  /* 时间线走完再放调色盘与快捷滤镜：调参属于第二步，不该挡住剪辑主舞台。
+     同步必须放在挂载之后，否则找不得到 #vstPadDot，色点停在中点。 */
+  w.append(padBox); w.append(quickBar);
+  vstPadSync();
 
   /* 项目设置 + 导出 */
   const ex=spEl('div','vst-export');
