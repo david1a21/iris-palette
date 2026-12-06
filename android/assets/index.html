@@ -11319,6 +11319,7 @@ uniform sampler2D u_healField;
 uniform float u_healFieldOn;
 uniform sampler2D u_healGen;
 uniform float u_healGenOn;
+uniform float u_healPending;
 uniform vec2 u_fxBrushCenter, u_brushDir;
 /* 语义渲染：matte（skin / sky / hair / highlight）+ 两轴与区域权重 */
 uniform sampler2D u_matte;
@@ -11751,6 +11752,10 @@ vec3 brushSample(vec2 uv, vec2 p, float t, vec2 ctr){
        若设备纹理单元不足 11 个，退化成 8 方向 × 5 步射线找最近已知像素。 */
     vec2 hs=fitScale();
     vec3 hcol=vec3(0.0);
+    /* 待处理：还没点「开始消除」，只给一层半透明指示色，让用户看清涂到哪 */
+    if(u_healPending>0.5){
+      return mix(src(uv), vec3(0.24,0.58,1.0), 0.42);
+    }
     if(u_healGenOn>0.5){
       /* 2.0.1 · MI-GAN 生成层优先：洞里的像素由模型整块重画，
          这里只做一次采样，不再沿导向场拖尾。 */
@@ -11911,8 +11916,13 @@ ${FX_CODE}
     if(m5>0.004){
       vec3 h5=brushSample(uv,mp,5.0,u_fxBrushCenter);
       /* 有生成层时整块替换（模型结果已经是完整图像，不需要再与原图混） */
-      /* 生成层是一整张完整图像（洞外就是原像素），直接替换即可，不做半透明混合 */
-      orig=(u_healGenOn>0.5)?h5:mix(orig,h5,clamp(m5*k,0.0,1.0));
+      if(u_healPending>0.5){
+        /* 待处理指示层：按遮罩软边混上去，涂过的地方一眼能看出来 */
+        orig=mix(orig,h5,clamp(smoothstep(0.08,0.42,m5),0.0,1.0));
+      } else {
+        /* 生成层是一整张完整图像（洞外就是原像素），直接替换即可，不做半透明混合 */
+        orig=(u_healGenOn>0.5)?h5:mix(orig,h5,clamp(m5*k,0.0,1.0));
+      }
     }
   }
 
@@ -12138,6 +12148,11 @@ if(healFieldAvailable){
 /* ---------- 消除生成层（TEXTURE11 · MI-GAN） ---------- */
 const healGenTex=healFieldAvailable?gl.createTexture():null;
 let healGenOn=false;
+/* 2.0.3 · 涂抹与计算分离：涂的时候只画遮罩（shader 里显示蓝色待处理层），
+   点「开始消除」才真正跑模型或纹理补全，避免一边画一边算导致的卡顿。 */
+let healModel='migan';    // 'migan' 离线生成 / 'texture' 快速纹理补全
+let healReady=false;      // true = 已经点过开始消除，允许出结果
+let healBusy=false;       // 正在算，防止重复触发
 if(healFieldAvailable){
   gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D,healGenTex);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
@@ -13265,6 +13280,7 @@ function clearHeal(){
   return mutate(()=>{
     state.brushStrokes=(state.brushStrokes||[]).filter(st=>st.type!==5);
     if(drawMode==='brush5') drawMode=null;
+    healGenOn=false; healReady=false;
     rebuildBrushTextures(); buildPanel(true);
   });
 }
@@ -13420,6 +13436,36 @@ function healAITry(){
     healGenOn=false;
     healAIToast('消除引擎不可用：'+(e&&e.message?e.message:'未知错误'));
   });
+}
+/* 2.0.3 · 用户点「开始消除」才真正计算。涂抹阶段只栅格化遮罩，零推理开销。 */
+function healCommit(){
+  if(!healStrokes().length){ toast('先在照片上涂出要消除的区域'); return; }
+  if(healModel==='texture'){
+    /* 洞占外接框比例过高时，传统纹理补全会拉丝出楔形，直接切到生成模型更稳妥 */
+    try{
+      const N=MASK_N, hd=rasterHeal();
+      let cnt=0,x0=N,y0=N,x1=-1,y1=-1;
+      for(let y=0;y<N;y++) for(let x=0;x<N;x++){
+        if(hd[(y*N+x)*4]>28){ cnt++; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
+      }
+      const fill=(x1>=0)?cnt/((x1-x0+1)*(y1-y0+1)):1;
+      if(fill>0.45){
+        healModel='migan';
+        toast('这块比较大，快速纹理易拉丝 · 已自动改用 MI-GAN');
+        healReady=true; buildHealField(rasterHeal(),false); healAITry();
+        buildPanel(true);
+        return;
+      }
+    }catch(err){}
+    healReady=true; healGenOn=false;
+    try{ buildHealField(rasterHeal(),false); }catch(err){}
+    render(); buildPanel(true);
+    toast('已用快速纹理补全 · 可再涂一次补细节');
+    return;
+  }
+  healReady=true;
+  buildHealField(rasterHeal(),false);
+  healAITry();
 }
 function buildHealField(healData,fast){
   if(!healFieldAvailable||!healData) return;
@@ -14007,8 +14053,9 @@ function setUniforms(o){
   u1('u_fxBrushOn',o.noFx?0:1);
   u1('u_fxBrushStrength',state.brushStrength);
   u1('u_healBrushOn',(maskPaintAvailable&&healStrokes().length&&!o.noFx)?1:0);
-  u1('u_healFieldOn',(healFieldAvailable&&healStrokes().length&&!o.noFx)?1:0);
+  u1('u_healFieldOn',(healFieldAvailable&&healStrokes().length&&(healReady||healGenOn)&&!o.noFx)?1:0);
   u1('u_healGenOn',(healGenOn&&!o.noFx)?1:0);
+  u1('u_healPending',(healStrokes().length&&!healReady&&!healGenOn&&!o.noFx)?1:0);
   const bd=brushMotionDir(); u2('u_brushDir',bd[0],bd[1]);
   /* 径向中心：从尾部反向查找，不复制整条笔迹数组 */
   let rad=null;
@@ -21596,7 +21643,7 @@ function openHeal(){
   if(!HEAL_ON){ gotoTool('elements'); toast(OFF_HINT_HEAL); return; }
   gotoTool('elements');
   brushMode='brush'; drawMode='brush5';
-  toast('消除笔：在照片上涂过要去掉的东西，松手即补全');
+  toast('消除笔：先涂出要消除的区域，再点「开始消除」');
   buildPanel(true); render();
 }
 function renderMoreMenu(){
@@ -23049,7 +23096,7 @@ function buildElements(p){
     const bar=document.createElement('div'); bar.className='mode-bar';
     const txt=document.createElement('span');
     const ds=typeof drawMode==='string'?drawMode:'';
-    const modeHint=ds==='brush5' ? '涂过的地方会用周围相似纹理补上，可反复叠加'
+    const modeHint=ds==='brush5' ? '涂完点「开始消除」，涂抹时不计算所以不卡'
       : ds.startsWith('brush') ? '金色圈＝笔刷范围，整屏可刷，不会误删元素'
       : ds.startsWith('place') ? '点照片放置圆形区域' : '拖动即可画线';
     txt.innerHTML=svg('brush',15)+' <b>正在'+dname+'</b><small>'+modeHint+'</small>';
@@ -23103,7 +23150,7 @@ function buildElements(p){
     if(!HEAL_ON){ toast(OFF_HINT_HEAL); return; }
     brushMode='brush';
     drawMode=drawMode==='brush5'?null:'brush5';
-    toast(drawMode?'消除笔：在照片上涂过要去掉的东西，松手即补全':'已取消消除笔');
+    toast(drawMode?'消除笔：先涂区域，再点「开始消除」':'已取消消除笔');
     buildPanel(true);
   },drawMode==='brush5',HEAL_ON?null:OFF_HINT_HEAL));
   a.append(fxRow);
@@ -23113,6 +23160,26 @@ function buildElements(p){
     a.append(n);
   }
   if(brushMode==='brush'){
+    /* 2.0.3 · 消除笔：先选引擎，涂完再点「开始消除」。涂抹过程不计算，所以不卡。 */
+    if(drawMode==='brush5'){
+      const box=document.createElement('div');
+      box.append(hint('<b>消除引擎</b> · 引擎不同，效果和速度差很多'));
+      box.append(chipRow([
+        {id:'migan',name:'MI-GAN 生成 · 质量最好'},
+        {id:'texture',name:'快速纹理 · 秒出'}
+      ],healModel,id=>{
+        healModel=id; healGenOn=false; healReady=false; render(); buildPanel(true);
+        toast(id==='migan'?'已选 MI-GAN：涂完点开始消除，约 5-8 秒':'已选快速纹理：涂完点开始消除，几乎立刻');
+      }));
+      const has=healStrokes().length;
+      box.append(button(has?'✦ 开始消除':'先涂抹，再点这里',healCommit,has?'':'sm'));
+      if(has){
+        const st2=document.createElement('div'); st2.className='hint';
+        st2.innerHTML=healGenOn?'✓ 已生成，继续涂会重置为待处理':(healReady?'已提交计算…':'待处理 · 涂抹区为蓝色提示层');
+        box.append(st2);
+      }
+      a.append(box);
+    }
     a.append(slider('brushSize','笔刷大小',.008,.16,.002,'%',.035));
     a.append(slider('brushStrength','效果强度',0,1,.01,'%',.9));
     const pts=state.brushStrokes.reduce((n,st)=>n+st.pts.length,0);
@@ -23131,7 +23198,7 @@ function buildElements(p){
   }
   a.append(hint(brushMode==='brush'
     ? '选一种效果后，在照片上按住拖动即可涂抹；金色圈＝笔刷实际作用范围，跟着手指走（会随照片比例呈椭圆）。涂抹时整屏都可刷，不会被文字、贴纸或效果圈挡住，也不会误删它们；笔刷可反复叠加，导出时一并合成。'
-      +(HEAL_ON?'消除会按周围相似纹理补上涂过的区域，适合路人、水印、瑕疵；大面积规则纹理（砖墙、栏杆）仍会有近似感。':'消除暂不支持，可先用马赛克 / 柔焦遮盖。')
+      +(HEAL_ON?'<br><b>消除</b>：拖动时只画区域，涂完点「开始消除」才计算 —— 所以涂抹过程永远是即时的。引擎可选 <b>MI-GAN 生成</b>（质量最好，5-8 秒）或 <b>快速纹理</b>（秒出，适合小瑕疵与平坦纹理；大面积会自动改用 MI-GAN 防止拉丝）。':'消除暂不支持，可先用马赛克 / 柔焦遮盖。')
       +'再点一次按钮或按 Esc 退出。'
     : '选一种效果后点照片放置圆形区域，可拖动、调范围与羽化；再点一次按钮或按 Esc 退出。'));
   p.append(a);
@@ -31155,8 +31222,9 @@ const IP={
     try{ buildPanel(true); }catch(err){}
     this.rangeKey='';
     render(); this.syncHud(true); this.paintVis();
-    /* 松手瞬间触发离线消除（消除笔 5 号） */
-    try{ if(d.st&&d.st.type===5) healAITry(); }catch(err){}
+    /* 2.0.3 · 松手只落遮罩，不跑模型：回到「待处理」状态，等用户点开始消除。
+       这样涂抹过程永远是即时的，不会一边画一边等 5 秒推理。 */
+    try{ if(d.st&&d.st.type===5){ healGenOn=false; healReady=false; render(); } }catch(err){}
     return true;
   },
   finish(){
