@@ -137,13 +137,13 @@
     // 内容在边上被压成一道细条，眼睛才认得出是玻璃而不是半透明色块。
     '  vec2 uv0 = (u_rect.xy + c*u_rect.zw) / u_vp;',
     '  vec2 ctr = (u_rect.xy + u_rect.zw*0.5) / u_vp;',
-    '  float lensK = 1.0 - edgeI*0.12;',
+    '  float lensK = 1.0 - edgeI*0.38;',
     '  vec2 uv = ctr + (uv0 - ctr)*lensK + off/u_vp;',
 
     // 9×9 高斯（上游 13×13，手机上砍一点核，观感差别很小）
     '  vec4 bc = vec4(0.0);',
     '  float tw = 0.0;',
-    '  float sig = max(u_blur*(1.0 - 0.40*edgeI), 0.7);',
+    '  float sig = max(u_blur*(1.0 - 0.90*edgeI), 0.35);',
     '  vec2 texel = 1.0/u_vp * sig * 0.5;',
     '  for(int i=-4;i<=4;i++){',
     '    for(int j=-4;j<=4;j++){',
@@ -157,7 +157,7 @@
     '  bc /= tw;',
 
     // 色散：边缘 R/B 各向反向掰一点，玻璃边缘才会出现那条细细的彩边。
-    '  float disp = edgeI*0.9;',
+    '  float disp = edgeI*1.6;',
     '  vec2 dv = n*disp/u_vp;',
     '  vec3 rb = bc.rgb;',
     '  rb.r = texture2D(u_image, uv + dv).r;',
@@ -166,17 +166,17 @@
 
     '  vec3 base = rb;',
     '  float lum = dot(base, vec3(0.299,0.587,0.114));',
-    '  base = mix(vec3(lum), base, 0.55);',                     // 去饱和：真玻璃不带着照片的色偏
-    '  base = mix(vec3(0.085,0.087,0.095), base, u_tint);',     // 统一深玻璃底色，只留一点照片的明暗呼吸
+    '  base = mix(vec3(lum), base, 0.92);',                     // 去饱和：真玻璃不带着照片的色偏
+    '  base = mix(vec3(0.075,0.077,0.085), base, u_tint);',     // 统一深玻璃底色，只留一点照片的明暗呼吸
     '  base = mix(base, vec3(1.0), u_mist);',                   // 白雾：像磨砂玻璃，不往冷色里跑
     '  base *= u_dim;',                                         // 面板要压暗，白字才站得住
     '  base *= u_light;',
     '  base *= 0.90 + 0.22*(1.0 - c.y);',                       // 上亮下暗
     '  base += vec3(1.0) * pow(rimI, 2.0) * 0.20 * u_rim;',   // 内圈极淡的光
-    '  base += vec3(1.0) * smoothstep(1.8,0.0,d) * (0.05 + 0.15*(1.0-c.y));',   // 顶边高光强、底边弱：光是从上面来的
+    '  base += vec3(1.0) * smoothstep(1.3,0.0,d) * (0.03 + 0.10*(1.0-c.y));',   // 顶边高光强、底边弱：光是从上面来的
     '  base *= 1.0 - smoothstep(2.6,0.0,d) * (0.08 + 0.10*c.y);',   // 底边暗线重一点，玻璃才「有厚度」
     '  float streak = smoothstep(0.12,0.0,abs(c.y - 0.03)) * 0.18 * u_rim;',   // 顶部横光
-    '  float diag = smoothstep(0.10,0.0,abs((c.x*0.55 + c.y*0.45) - 0.22)) * 0.05 * u_rim;', // 斜向反光
+    '  float diag = smoothstep(0.55,0.0,abs((c.x*0.6 + c.y*0.5) - 0.30)) * 0.13 * u_rim;', // 斜向反光
     '  base += vec3(1.0) * (streak + diag);',
     '  float gb = smoothstep(0.14,0.86,c.y) * u_grad;',
     '  base = mix(base, vec3(0.168,0.171,0.178), gb);',
@@ -386,11 +386,11 @@
     gl.uniform4f(this.u.rect, r.x, r.y, r.w, r.h);
     var P = this.p;
     gl.uniform1f(this.u.blur, P.blur);
-    gl.uniform1f(this.u.edge, P.edge * Math.min(r.w, r.h));   // 折射幅度按自身短边算，控件大小不同也不会失衡
+    gl.uniform1f(this.u.edge, P.edge * Math.min(Math.min(r.w, r.h), 90));   // 折射幅度按自身短边算，控件大小不同也不会失衡
     gl.uniform1f(this.u.rim, P.rim);
     gl.uniform1f(this.u.tint, P.tint);
     gl.uniform1f(this.u.light, P.light);
-    gl.uniform1f(this.u.corner, P.corner * Math.min(r.w, r.h));
+    gl.uniform1f(this.u.corner, P.corner * Math.min(Math.min(r.w, r.h), 90));
     gl.uniform1f(this.u.mist, P.mist === undefined ? 0.15 : P.mist);
     gl.uniform1f(this.u.dim, P.dim === undefined ? 1.0 : P.dim);
     gl.uniform1f(this.u.ripple, P.ripple * Math.min(r.w, r.h));
@@ -415,8 +415,8 @@
   }
 
   var TARGETS = [
-    ['.topbar', 0, { blur: 15, rim: 0.42, mist: 0.04, tint: 0.45, dim: 0.68, light: 1.00, edge: 0.26, corner: 0.05, grad: 0.00 }],
-    ['.dock',   0, { blur: 26, rim: 0.32, mist: 0.04, tint: 0.45, dim: 0.80, light: 1.00, edge: 0.16, corner: 0.03, grad: 0.30 }]
+    ['.topbar', 0, { blur: 18, rim: 0.40, mist: 0.03, tint: 0.50, dim: 0.84, light: 1.00, edge: 0.50, corner: 0.07, grad: 0.00 }],
+    ['.dock',   0, { blur: 34, rim: 0.32, mist: 0.03, tint: 0.45, dim: 0.95, light: 1.00, edge: 0.34, corner: 0.05, grad: 0.12 }]
   ];
 
   function build() {
@@ -451,7 +451,15 @@
     capture(); schedule();
   });
 
+  function injectCss(){
+    if(document.getElementById('ig-css')) return;
+    var st=document.createElement('style'); st.id='ig-css';
+    st.textContent="html.lg-fx .topbar{box-shadow:0 6px 18px rgba(0,0,0,.22),0 1px 2px rgba(0,0,0,.10)!important}html.lg-fx .dock{box-shadow:0 -8px 26px rgba(0,0,0,.26)!important}";
+    document.head.appendChild(st);
+  }
+
   function boot() {
+    injectCss();
     build();
     var gl = document.getElementById('gl');
     if (gl) {
