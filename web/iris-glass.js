@@ -30,6 +30,8 @@
     'uniform float u_rim;',       // rim 高光
     'uniform float u_tint;',      // 压暗染色
     'uniform float u_light;',     // 整体提亮
+    'uniform float u_mist;',      // 白雾：磨砂感
+    'uniform float u_dim;',       // 整体压暗
     'uniform float u_corner;',    // 四角额外折射（px）
     'uniform float u_ripple;',    // 边缘细波纹（px）
     'varying vec2 v;',
@@ -134,7 +136,7 @@
     // 内容在边上被压成一道细条，眼睛才认得出是玻璃而不是半透明色块。
     '  vec2 uv0 = (u_rect.xy + c*u_rect.zw) / u_vp;',
     '  vec2 ctr = (u_rect.xy + u_rect.zw*0.5) / u_vp;',
-    '  float lensK = 1.0 - edgeI*0.30;',
+    '  float lensK = 1.0 - edgeI*0.12;',
     '  vec2 uv = ctr + (uv0 - ctr)*lensK + off/u_vp;',
 
     // 9×9 高斯（上游 13×13，手机上砍一点核，观感差别很小）
@@ -154,7 +156,7 @@
     '  bc /= tw;',
 
     // 色散：边缘 R/B 各向反向掰一点，玻璃边缘才会出现那条细细的彩边。
-    '  float disp = edgeI*1.4;',
+    '  float disp = edgeI*0.9;',
     '  vec2 dv = n*disp/u_vp;',
     '  vec3 rb = bc.rgb;',
     '  rb.r = texture2D(u_image, uv + dv).r;',
@@ -162,15 +164,14 @@
     '  rb = mix(bc.rgb, rb, smoothstep(0.35,0.95,edgeI)*0.85);',
 
     '  vec3 base = rb;',
-    '  base = mix(base, gradientAt(c), u_tint*0.30);',          // 厚度色
-    '  base = mix(base, vec3(0.055,0.065,0.09), u_tint);',      // 压暗，白字才站得住
+    '  base = mix(base, gradientAt(c), 0.10);',                 // 厚度色
+    '  base = mix(base, vec3(1.0), u_mist);',                   // 白雾：像磨砂玻璃，不往冷色里跑
+    '  base *= u_dim;',                                         // 面板要压暗，白字才站得住
     '  base *= u_light;',
     '  base *= 0.90 + 0.22*(1.0 - c.y);',                       // 上亮下暗
-    '  base += vec3(1.0) * rimI * 0.22 * u_rim;',
-    '  base += vec3(1.0) * pow(edgeI, 3.0) * 0.30 * u_rim;',                          // 紧边一圈亮弧
-    '  base += vec3(1.0) * smoothstep(8.0,1.0,d) * smoothstep(0.0,1.5,d) * 0.05;', // 外侧柔光
-    '  base *= 1.0 - smoothstep(2.0,0.0,d) * 0.28;',                                 // 贴边一道暗线
-    '  base += vec3(1.0) * smoothstep(2.0,0.0,d) * 0.10;',      // 1px 内描边
+    '  base += vec3(1.0) * pow(rimI, 2.0) * 0.10 * u_rim;',   // 内圈极淡的光
+    '  base += vec3(1.0) * smoothstep(1.6,0.0,d) * 0.16;',     // 1px 白描边
+    '  base *= 1.0 - smoothstep(2.4,0.0,d) * 0.14;',           // 贴边一道很淡的暗线，只要「有厚度」
     '  float streak = smoothstep(0.30,0.0,abs(c.y - 0.20)) * 0.10 * u_rim;',   // 顶部横光
     '  float diag = smoothstep(0.10,0.0,abs((c.x*0.55 + c.y*0.45) - 0.22)) * 0.05 * u_rim;', // 斜向反光
     '  base += vec3(1.0) * (streak + diag);',
@@ -270,6 +271,8 @@
       tint: gl.getUniformLocation(pr, 'u_tint'),
       light: gl.getUniformLocation(pr, 'u_light'),
       corner: gl.getUniformLocation(pr, 'u_corner'),
+      mist: gl.getUniformLocation(pr, 'u_mist'),
+      dim: gl.getUniformLocation(pr, 'u_dim'),
       ripple: gl.getUniformLocation(pr, 'u_ripple')
     };
 
@@ -325,6 +328,8 @@
     gl.uniform1f(this.u.tint, P.tint);
     gl.uniform1f(this.u.light, P.light);
     gl.uniform1f(this.u.corner, P.corner * Math.min(r.w, r.h));
+    gl.uniform1f(this.u.mist, P.mist === undefined ? 0.15 : P.mist);
+    gl.uniform1f(this.u.dim, P.dim === undefined ? 1.0 : P.dim);
     gl.uniform1f(this.u.ripple, P.ripple * Math.min(r.w, r.h));
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -346,12 +351,10 @@
   }
 
   var TARGETS = [
-    ['.topbar',  0,  { tint: 0.30, blur: 6,  rim: 0.70, light: 1.08, edge: 0.55, corner: 0.14 }],
-    ['.dock',    0,  { tint: 0.56, blur: 18, rim: 0.30, light: 0.98, edge: 0.14, corner: 0.02 }],
-    ['.zoomctl', 0,  { tint: 0.26, blur: 5,  rim: 0.48, edge: 0.55, corner: 0.12 }],
-    ['.ip-hud',  0,  { tint: 0.26, blur: 5,  rim: 0.46, edge: 0.36, corner: 0.09 }],
-    ['.cmp',     0,  { tint: 0.24, blur: 5,  rim: 0.40, edge: 0.55, corner: 0.12 }],
-    ['.toast',   0,  { tint: 0.34, blur: 6,  rim: 0.40, edge: 0.32, corner: 0.07 }]
+    /* 只给顶栏和底部面板做玻璃。小控件（缩放条 / 对比 / toast）保持原来的实色：
+       玻璃套在 30~40px 的小胶囊上，形状会被掰歪、还变成一块突兀的雾面塑料。 */
+    ['.topbar', 0, { blur: 8,  rim: 0.50, mist: 0.08, dim: 0.86, edge: 0.22, corner: 0.05 }],
+    ['.dock',   0, { blur: 26, rim: 0.30, mist: 0.06, dim: 0.40, edge: 0.10, corner: 0.02 }]
   ];
 
   function build() {
