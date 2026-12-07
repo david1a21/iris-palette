@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.0.5">
+<meta name="iris-version" content="2.0.7">
 <meta name="iris-build" content="2026-11-28">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -5881,6 +5881,36 @@ html[data-cam="on"] #ipLayer,#app.crop-mode #ipLayer,#app.pf-on #ipLayer{display
   /* 擦除笔：只擦遮罩、不动照片，做成主按钮左侧的小号次级按钮 */
   .ip-hud .ip-erasor{padding:0 8px;min-width:34px;font-size:12px;opacity:.8}
   .ip-hud .ip-erasor.on{opacity:1}
+
+/* ── 2.0.7 · Liquid Glass 双路线 ─────────────────────────────────────
+   路线一 真材质：iOS 给 web 内容留了私有属性 -apple-visual-effect，值写
+   -apple-system-glass-material 就是系统那层玻璃本身。它默认关在 WKPreferences
+   的私有开关 _useSystemAppearance 后面，壳里打开才可能渲染。
+   路线二 高仿：探不到就退回 CSS 深色玻璃——把原先 .82~.92 的实底降下来、
+   提高饱和、补白色高光和底部暗边，让照片真的从背后透上来。
+   两条互斥：页面上只会挂一个 class，绝不叠两层玻璃。
+   探测在 <body> 末尾的脚本里跑一次；Android、浏览器、老 iOS 保持原样。 */
+html.lg-sys .topbar,
+html.lg-sys .zoomctl,
+html.lg-sys .ip-hud{
+  /* 压一点暗色 tint：系统的浅色玻璃直接铺在深色界面里会发白，字就糊了 */
+  background:rgba(18,22,30,.20);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  -apple-visual-effect:-apple-system-glass-material;
+  border-color:rgba(255,255,255,.20);
+  box-shadow:0 12px 34px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.26);
+}
+html.lg-soft .topbar,
+html.lg-soft .zoomctl,
+html.lg-soft .ip-hud{
+  background:linear-gradient(to bottom,rgba(30,35,44,.60),rgba(14,16,22,.54));
+  -webkit-backdrop-filter:blur(18px) saturate(170%) brightness(1.08);
+  backdrop-filter:blur(18px) saturate(170%) brightness(1.08);
+  border-color:rgba(255,255,255,.17);
+  box-shadow:0 14px 36px rgba(0,0,0,.42),
+             inset 0 1px 0 rgba(255,255,255,.20),
+             inset 0 -1px 0 rgba(0,0,0,.30);
+}
   /* 消除卡里的返回入口：小、灰、不抢注意力，但不能没有 */
   .heal-card .heal-back{margin-top:2px;padding:7px 0 2px;width:100%;background:none;
     border:0;color:rgba(255,255,255,.52);font-size:11px;text-align:left;cursor:pointer}
@@ -33687,6 +33717,63 @@ setTimeout(()=>document.body.classList.remove('boot'),1000);
 })();
 /* 自动保存启动：读取本机快照，按设置弹「是否编辑上次的照片」或直接恢复 */
 try{ IrisAutosave.boot(); }catch(e){ console.warn('[IrisAutosave] 启动失败',e); }
+</script>
+<script>
+/* 2.0.7 玻璃探针（必须放在 <body> 末尾、<style> 之外才会真的执行）。
+   做法是把「属性名 × 值」一格一格喂给 CSS 解析器再读回来：
+   属性名不认识 -> setProperty 静默丢弃，读回来空串；
+   名字认识但值非法 -> 值同样被丢弃，也是空串。
+   所以读回非空，才代表这一对真的被 Apple 承认。
+   命中就给 <html> 挂 lg-sys 走系统真材质，全空就挂 lg-soft 走高仿。 */
+(function(){
+  var P=['-apple-visual-effect','-apple-glass-effect','-apple-material','-webkit-apple-visual-effect'];
+  var V=['-apple-system-glass-material','-apple-system-glass-material-regular',
+         '-apple-system-glass-material-clear','-apple-system-glass-material-thick',
+         '-apple-system-blur-material','-apple-system-blur-material-thin',
+         '-apple-system-blur-material-regular','-apple-system-tinted-material','glass'];
+  var names=[],hits=[],d=null;
+  try{
+    d=document.createElement('div');
+    d.style.cssText='position:fixed;left:-9999px;top:0;width:2px;height:2px;pointer-events:none';
+    document.body.appendChild(d);
+    for(var i=0;i<P.length;i++){
+      d.style.removeProperty(P[i]);
+      d.style.setProperty(P[i],'inherit');            // inherit 任何认识的属性都收
+      if((getComputedStyle(d).getPropertyValue(P[i])||'').trim()) names.push(P[i]);
+      d.style.removeProperty(P[i]);
+    }
+    for(var j=0;j<names.length;j++){
+      for(var k=0;k<V.length;k++){
+        d.style.setProperty(names[j],V[k]);
+        if((getComputedStyle(d).getPropertyValue(names[j])||'').trim()){
+          hits.push(names[j]+'='+V[k]); d.style.removeProperty(names[j]); break;
+        }
+        d.style.removeProperty(names[j]);
+      }
+    }
+  }catch(e){}
+  try{ if(d&&d.parentNode) d.parentNode.removeChild(d); }catch(e){}
+  window.__irisGlass=hits[0]||'';
+  window.__irisGlassReport={names:names,hits:hits};
+  var h=document.documentElement;
+  if(hits.length){h.classList.add('lg-sys');h.setAttribute('data-glass',hits[0]);}
+  else h.classList.add('lg-soft');
+  /* 只在「原生壳里 + 探针全空」时提示一次，方便判断是名字没了还是值改了 */
+  try{
+    var inShell=!!(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.iris);
+    if(inShell&&!hits.length&&!localStorage.getItem('irisGlassNote')){
+      localStorage.setItem('irisGlassNote','1');
+      var n=document.createElement('div');
+      n.textContent='系统玻璃未开放：属性名 '+names.length+'/4 可识别，值 0 命中 · 已启用高仿玻璃';
+      n.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:20px;z-index:2147483000;'
+        +'padding:7px 12px;border-radius:10px;background:rgba(255,255,255,.96);color:#0b0b0d;'
+        +'font-size:11.5px;font-weight:600;letter-spacing:.2px;box-shadow:0 8px 24px rgba(0,0,0,.3);'
+        +'pointer-events:none;transition:opacity .5s';
+      document.body.appendChild(n);
+      setTimeout(function(){n.style.opacity='0';setTimeout(function(){if(n.parentNode)n.parentNode.removeChild(n)},600)},2800);
+    }
+  }catch(e){}
+})();
 </script>
 </body>
 </html>
