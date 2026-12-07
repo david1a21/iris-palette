@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.0.7">
+<meta name="iris-version" content="2.0.9">
 <meta name="iris-build" content="2026-11-28">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -5882,35 +5882,134 @@ html[data-cam="on"] #ipLayer,#app.crop-mode #ipLayer,#app.pf-on #ipLayer{display
   .ip-hud .ip-erasor{padding:0 8px;min-width:34px;font-size:12px;opacity:.8}
   .ip-hud .ip-erasor.on{opacity:1}
 
-/* ── 2.0.7 · Liquid Glass 双路线 ─────────────────────────────────────
-   路线一 真材质：iOS 给 web 内容留了私有属性 -apple-visual-effect，值写
-   -apple-system-glass-material 就是系统那层玻璃本身。它默认关在 WKPreferences
-   的私有开关 _useSystemAppearance 后面，壳里打开才可能渲染。
-   路线二 高仿：探不到就退回 CSS 深色玻璃——把原先 .82~.92 的实底降下来、
-   提高饱和、补白色高光和底部暗边，让照片真的从背后透上来。
-   两条互斥：页面上只会挂一个 class，绝不叠两层玻璃。
-   探测在 <body> 末尾的脚本里跑一次；Android、浏览器、老 iOS 保持原样。 */
-html.lg-sys .topbar,
+/* ── 2.0.8 · 材质下沉到变量层（不是给容器贴两块玻璃）───────────────
+   上一版只给 .topbar/.zoomctl/.ip-hud 三个容器换了底，面板里的按钮、
+   卡片、胶囊、tab 还是原来的实色黑块 —— 所以看上去就是「上下各一块
+   突兀的玻璃，中间一堆塑料」。这版改成从变量层下手：项目本身就是
+   「主题只覆盖变量」的架构，把 --panel / --overlay / --w* 这些「面」
+   和「控件底」统一换成本色 alpha 层，所有用它们画的控件一次性变成
+   玻璃 tint，不需要逐条改几百个选择器。
+   真吃 GPU 的 blur 只留 4 处（顶栏、底部面板、缩放条、HUD），
+   其余全是 alpha + 内高光，不吃每帧合成。 */
+
+html.lg-material{
+  /* 关键：底部面板的底不是那条裸 rgba 规则在管，而是
+     html:not([data-ui="nova"]):not([data-ui="focus"]):not([data-theme="liquid"]) .dock
+     里用了 var(--panel)（四个属性的特异性，压得过任何 class 组合）。
+     所以玻璃化必须从 --panel 这个变量下手，改了它，那条规则自己就变透。 */
+  --panel:rgba(18,24,33,.94);
+  --panel2:rgba(32,41,54,.52);
+  --overlay:rgba(20,26,35,.56);
+  /* 只动「控件底」和「描边」这几层 alpha，不动 --panel / --topbar-bg：
+     底部面板和顶栏背后是深色底布、不是照片，给它们半透明+模糊只会更黑，
+     那正是上一版「上下两块突兀玻璃」的由来。 */
+  --line:rgba(255,255,255,.15);
+  --w04:rgba(255,255,255,.075);
+  --w045:rgba(255,255,255,.09);
+  --w05:rgba(255,255,255,.10);
+  --w055:rgba(255,255,255,.11);
+  --w065:rgba(255,255,255,.125);
+  --w07:rgba(255,255,255,.135);
+  --w08:rgba(255,255,255,.15);
+  --w12:rgba(255,255,255,.19);
+  --w18:rgba(255,255,255,.24);
+}
+/* 真正浮在照片上的小件才吃模糊：缩放条、对比、消除笔 HUD。
+   背后是真照片，模糊才有意义，也才看得出「玻璃」。 */
+html.lg-material .zoomctl,
+html.lg-material .cmp,
+html.lg-material .ip-hud{
+  background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.02) 58%),
+             rgba(var(--glass-rgb),.50)!important;
+  -webkit-backdrop-filter:blur(18px) saturate(175%) brightness(1.04);
+  backdrop-filter:blur(18px) saturate(175%) brightness(1.04);
+  border:1px solid rgba(255,255,255,.20)!important;
+  box-shadow:0 10px 26px rgba(0,0,0,.24),
+             inset 0 1px 0 rgba(255,255,255,.30),
+             inset 0 -1px 0 rgba(0,0,0,.20)!important}
+/* 组建级玻璃感：所有控件统一「顶面亮一条 + 内侧高光 + 细白边 + 一点点落影」。
+   这四条是玻璃知觉的真正来源 —— 光靠 rgba 底色只是半透明塑料。 */
+html.lg-material .iconbtn,
+html.lg-material .tbtn,
+html.lg-material .chip,
+html.lg-material .cmp,
+html.lg-material .zoomctl button{
+  background-image:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0) 62%)!important;
+  border:1px solid rgba(255,255,255,.12)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),
+             inset 0 -1px 0 rgba(0,0,0,.16),
+             0 1px 2px rgba(0,0,0,.14)!important}
+/* 卡面：一层面 + 一条顶光，不做模糊（同屏太多层会掉帧） */
+html.lg-material .heal-card,
+html.lg-material .ip-panel,
+html.lg-material .dock .card{
+  background-image:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,0) 40%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10)!important}
+/* 顶栏：保持原有实底（它压在深色底布上），只把底缘那条线提亮，
+   看起来才像一片薄玻璃压在上面，而不是一块死黑条 */
+html.lg-material .topbar{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07),
+             0 1px 0 rgba(255,255,255,.10)!important}
+/* 命中系统真材质：材质交给系统，自己的模糊必须让位，否则叠两层发脏 */
 html.lg-sys .zoomctl,
+html.lg-sys .cmp,
 html.lg-sys .ip-hud{
-  /* 压一点暗色 tint：系统的浅色玻璃直接铺在深色界面里会发白，字就糊了 */
-  background:rgba(18,22,30,.20);
-  -webkit-backdrop-filter:none;backdrop-filter:none;
   -apple-visual-effect:-apple-system-glass-material;
-  border-color:rgba(255,255,255,.20);
-  box-shadow:0 12px 34px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.26);
-}
-html.lg-soft .topbar,
-html.lg-soft .zoomctl,
-html.lg-soft .ip-hud{
-  background:linear-gradient(to bottom,rgba(30,35,44,.60),rgba(14,16,22,.54));
-  -webkit-backdrop-filter:blur(18px) saturate(170%) brightness(1.08);
-  backdrop-filter:blur(18px) saturate(170%) brightness(1.08);
-  border-color:rgba(255,255,255,.17);
-  box-shadow:0 14px 36px rgba(0,0,0,.42),
-             inset 0 1px 0 rgba(255,255,255,.20),
-             inset 0 -1px 0 rgba(0,0,0,.30);
-}
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+/* ── 原生材质模式（window.__irisNativeGlass 由 iOS 壳注入）───────────
+   这一档不是 CSS 伪造玻璃：顶栏和底部面板的背景整块让出去，由原生
+   UIVisualEffectView + UIGlassEffect 在 WebView 下面画真正的系统材质，
+   背后垫的是一张全屏照片副本。所以这里要做的只有一件事 —— 把自己让干净，
+   只留文字和控件，否则原生那层永远被自己的实色背景盖住。
+   中间那块清晰照片是 WebView 自己的 canvas，在玻璃之上，不受影响。 */
+html.lg-native,
+html.lg-native body{background:transparent!important}
+html.lg-native #app,
+html.lg-native #glassBed,
+html.lg-native .stage{background:transparent!important}
+html.lg-native .topbar{
+  background:transparent!important;border:0!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  box-shadow:none!important}
+html.lg-native .dock{
+  background:transparent!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  border:0!important;box-shadow:none!important}
+html.lg-native .dock-grip{background:transparent!important;border:0!important}
+
+/* ── 玻璃床：让「整屏背后都是这张照片」──────────────────────────────
+   顶栏和底部面板本来是分区布局的普通流元素，背后什么都没有 —— 所以只把
+   它们设成半透明，透出来的永远是那层深色底布，越做越黑（上一版就是这么
+   做坏的）。这里的解法是在最底层铺一张当前照片的 96px 小图（由 uploadImage
+   在换图时一次性降采样写入，不跟调色、零帧成本），重度放大 + 轻模糊之后，
+   顶栏、面板、卡片半透明时透到的就是照片的颜色和光 —— 玻璃才成立。 */
+html.lg-material body{background:#06080c!important}
+html.lg-material #app,
+html.lg-material .stage{background:transparent!important}
+html.lg-material #glassBed{display:block;position:fixed;inset:0;z-index:0;
+  background-size:cover;background-position:center;
+  -webkit-filter:blur(12px) saturate(155%) brightness(1.02);
+  filter:blur(12px) saturate(155%) brightness(1.02);
+  transform:scale(1.08);pointer-events:none}
+html.lg-material #app{position:relative;z-index:1}
+html.lg-material .topbar{
+  background:rgba(11,15,22,.34)!important;
+  -webkit-backdrop-filter:blur(22px) saturate(175%);
+  backdrop-filter:blur(22px) saturate(175%);
+  border-bottom:1px solid rgba(255,255,255,.10)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10)!important}
+html.lg-material .dock{
+  /* 底部面板是工作区（要看色值、盘面），做成透明会直接废掉可用性：
+     照片的土红和沙色会整片透上来，字全糊 —— 试过，反例见交付说明。
+     所以这里只保留一层很薄的顶缘化光，底仍是可读的深色。 */
+  border-top:1px solid rgba(255,255,255,.13)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14)!important}
+html.lg-material .dock-grip{background:transparent!important}
+/* 命中了系统真材质：顶栏和面板也交给系统，自己的模糊让位 */
+html.lg-sys .topbar,
+html.lg-sys .dock{
+  -apple-visual-effect:-apple-system-glass-material;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important}
   /* 消除卡里的返回入口：小、灰、不抢注意力，但不能没有 */
   .heal-card .heal-back{margin-top:2px;padding:7px 0 2px;width:100%;background:none;
     border:0;color:rgba(255,255,255,.52);font-size:11px;text-align:left;cursor:pointer}
@@ -17199,6 +17298,10 @@ function uploadImage(source,name,demo,opts){
   /* 首帧立刻出画面；色调分析 / 语义 matte / 缩略图 / 直方图分级到后续帧与空闲。
      导入大照片时不再把 300ms 的同步重活全压在 onload 里。 */
   render(); pulsePhoto();
+  /* 2.0.8 · 玻璃床：把当前照片降采样成一张 96px 小图铺到 #glassBed 上，
+     整个界面的玻璃才有「背后是照片」可采。只在这里更新一次，不跟调色，
+     所以是零帧成本；重度模糊后色差看不出来。 */
+  try{ window.__irisGlassBed&&window.__irisGlassBed(source); }catch(e){}
   irisScheduleAnalysis(source);
   BOK.low=null; BOK.ready=false;
   if(state.bokeh&&state.bokeh.on) setTimeout(()=>rebuildSubject(true),120);
@@ -33754,10 +33857,55 @@ try{ IrisAutosave.boot(); }catch(e){ console.warn('[IrisAutosave] 启动失败',
   }catch(e){}
   try{ if(d&&d.parentNode) d.parentNode.removeChild(d); }catch(e){}
   window.__irisGlass=hits[0]||'';
+  /* 原生材质模式：把顶栏和面板的矩形推给原生，让 UIGlassEffect 对准位置；
+     顺手把当前照片压成一张小 JPEG 推过去，玻璃背后才有真照片可采样。
+     450ms 一轮，只有尺寸真的变了原生才会动图层（那边做了 diff）。 */
+  window.__irisGlassBed=function(src){
+    try{
+      var sw=src.naturalWidth||src.width||1, sh=src.naturalHeight||src.height||1;
+      if(window.__irisNativeGlass){
+        var bw=480, bh=Math.min(960,Math.max(1,Math.round(480*sh/sw)));
+        var c2=document.createElement('canvas'); c2.width=bw; c2.height=bh;
+        c2.getContext('2d').drawImage(src,0,0,bw,bh);
+        var d=c2.toDataURL('image/jpeg',.72);
+        window.webkit.messageHandlers.iris.postMessage({op:'glassBed',b64:d.split(',')[1]});
+        return;
+      }
+      var el=document.getElementById('glassBed');
+      if(!el){el=document.createElement('div');el.id='glassBed';
+        document.body.insertBefore(el,document.body.firstChild);}
+      var w=96, h=Math.min(200,Math.max(1,Math.round(96*sh/sw)));
+      var c=document.createElement('canvas'); c.width=w; c.height=h;
+      c.getContext('2d').drawImage(src,0,0,w,h);
+      el.style.backgroundImage='url('+c.toDataURL('image/jpeg',.62)+')';
+    }catch(e){}
+  };
+  if(window.__irisNativeGlass){
+    document.documentElement.classList.remove('lg-material');
+    document.documentElement.classList.remove('lg-sys');
+    document.documentElement.classList.add('lg-native');
+    var sendRects=function(){
+      try{
+        var rects=[];
+        [['topbar','.topbar'],['dock','.dock']].forEach(function(pair){
+          var el=document.querySelector(pair[1]);
+          if(!el){rects.push({k:pair[0],x:0,y:0,w:0,h:0,r:0});return;}
+          var r=el.getBoundingClientRect(), cs=getComputedStyle(el);
+          if(r.width<2||r.height<2){rects.push({k:pair[0],x:0,y:0,w:0,h:0,r:0});return;}
+          var rad=parseFloat(cs.borderTopLeftRadius)||0;
+          rects.push({k:pair[0],x:r.left,y:r.top,w:r.width,h:r.height,r:rad});
+        });
+        window.webkit.messageHandlers.iris.postMessage({op:'glassRects',rects:rects});
+      }catch(e){}
+    };
+    setInterval(sendRects,450);
+    window.addEventListener('resize',sendRects);
+    window.addEventListener('orientationchange',sendRects);
+  }
   window.__irisGlassReport={names:names,hits:hits};
   var h=document.documentElement;
+  h.classList.add('lg-material');
   if(hits.length){h.classList.add('lg-sys');h.setAttribute('data-glass',hits[0]);}
-  else h.classList.add('lg-soft');
   /* 只在「原生壳里 + 探针全空」时提示一次，方便判断是名字没了还是值改了 */
   try{
     var inShell=!!(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.iris);
