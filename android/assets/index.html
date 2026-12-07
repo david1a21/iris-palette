@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.0.0">
+<meta name="iris-version" content="2.0.5">
 <meta name="iris-build" content="2026-11-28">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -5790,9 +5790,9 @@ html:not([data-ui="nova"]):not([data-ui="focus"]):not([data-theme="liquid"]) .fb
 html[data-cam="on"] #ipLayer,#app.crop-mode #ipLayer,#app.pf-on #ipLayer{display:none!important}
 
 /* ---- 笔刷工具条 ---- */
-.ip-hud{position:absolute;left:8px;right:104px;bottom:60px;z-index:12;
+.ip-hud{position:absolute;left:8px;right:8px;bottom:56px;z-index:12;
   display:flex;flex-direction:column;padding:0;overflow:hidden;
-  border-radius:16px;background:rgba(18,18,23,.91);
+  border-radius:14px;background:rgba(18,18,23,.91);
   border:1px solid rgba(255,255,255,.13);
   backdrop-filter:blur(22px) saturate(150%);
   -webkit-backdrop-filter:blur(22px) saturate(150%);
@@ -5835,6 +5835,51 @@ html[data-cam="on"] #ipLayer,#app.crop-mode #ipLayer,#app.pf-on #ipLayer{display
 .ip-hud .ip-row.ip-tips{padding:5px 10px;background:rgba(255,255,255,.018);
   color:var(--sub);font-size:9.5px;justify-content:space-between}
 .ip-hud .ip-btxt{margin-left:3px}
+/* ---- 消除控制卡：整块面板里最先看到的三样东西 ---- */
+.heal-card{margin:0 0 12px;padding:12px 13px;border-radius:16px;
+  background:linear-gradient(180deg,rgba(var(--accent-rgb),.11),rgba(var(--accent-rgb),.03));
+  border:1px solid rgba(var(--accent-rgb),.26)}
+.heal-head{display:flex;align-items:baseline;gap:8px;margin:0 0 9px}
+.heal-head b{font-size:12.5px;letter-spacing:.01em}
+.heal-head span{font-size:10px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.heal-go{display:block;width:100%;margin:10px 0 0;padding:13px 14px;
+  border-radius:13px;border:1px solid transparent;cursor:pointer;
+  font-size:14px;font-weight:700;letter-spacing:.01em;
+  background:linear-gradient(135deg,rgba(var(--accent-rgb),1),rgba(var(--accent-rgb),.74));
+  color:var(--on-accent,#151517);
+  box-shadow:0 6px 18px rgba(var(--accent-rgb),.30);
+  transition:transform .12s,filter .15s}
+.heal-go:active{transform:scale(.985)}
+.heal-go:hover{filter:brightness(1.06)}
+.heal-go.wait{background:rgba(255,255,255,.055);color:rgba(255,255,255,.40);
+  border-color:rgba(255,255,255,.10);box-shadow:none;cursor:default;font-weight:600;
+  font-size:12.5px;padding:11px 14px}
+.heal-state{margin:9px 0 0;font-size:10.5px;line-height:1.6;color:var(--sub)}
+.heal-state b{font-weight:700}
+.heal-state .ok{color:rgba(120,220,150,.95)}
+.heal-state .warn{color:rgba(var(--accent-rgb),1)}
+.heal-state.pending{color:rgba(255,255,255,.72)}
+.heal-spin{display:inline-block;width:9px;height:9px;margin-right:5px;
+  border-radius:50%;border:1.5px solid rgba(var(--accent-rgb),.5);
+  border-top-color:rgba(var(--accent-rgb),1);animation:healSpin .8s linear infinite}
+@keyframes healSpin{to{transform:rotate(360deg)}}
+/* 主操作行：整条工具条里唯一需要「看见就想点」的东西 */
+.ip-hud .ip-row.ip-main{padding:7px 8px 7px 10px;background:transparent;border-top:0}
+.ip-hud .ip-row.ip-main + .ip-row{border-top:1px solid rgba(255,255,255,.07)}
+.ip-hud .ip-note{font-size:10px;color:rgba(255,255,255,.46);margin-left:2px;
+  overflow:hidden;text-overflow:ellipsis;max-width:120px}
+.ip-hud .ip-sep{flex:0 0 1px;align-self:stretch;margin:1px 2px;
+  background:rgba(255,255,255,.10)}
+.ip-hud button.ip-wait{background:rgba(255,255,255,.075)!important;
+  color:rgba(255,255,255,.44)!important;box-shadow:none!important;
+  border:1px solid rgba(255,255,255,.10)!important;cursor:default}
+.ip-hud button.ip-done{padding:7px 12px;font-size:11.5px;min-height:32px}
+  /* 擦除笔：只擦遮罩、不动照片，做成主按钮左侧的小号次级按钮 */
+  .ip-hud .ip-erasor{padding:0 8px;min-width:34px;font-size:12px;opacity:.8}
+  .ip-hud .ip-erasor.on{opacity:1}
+  /* 手指在画面上涂的时候工具条自动让位：
+     注意不能用 class + opacity —— ipIn 动画带 both，会把 opacity 钉在 1，
+     写在 CSS 里的 .ip-dim 完全不生效。所以由 IP.begin / end 直接改行内样式。 */
 /* 范围 / 痕迹这两个开关必须带字：用户明确问过「为什么没有范围显示」，
    手机上只留图标等于把答案藏起来了 */
 .ip-hud .ip-vtxt{margin-left:3px}
@@ -8586,7 +8631,7 @@ function defaultState(){
     maskViz:false,
     /* 叠加元素与局部像素效果 */
     elements:[], fxRegions:[],
-    brushStrokes:[], brushSize:.035, brushStrength:.9,
+    brushStrokes:[], brushSize:.07, brushStrength:.9,
     exportScale:1, exportMax:4096, exportQuality:.92, exportFormat:'image/png',
     exportOptimizePng:true,   /* 无损：去 alpha + 最优行滤波 + 高压缩 deflate，像素完全一致 */
     /* 视频导出：默认「原格式 / 原画质 / 不压缩 / 无变化」——
@@ -11769,7 +11814,42 @@ vec3 brushSample(vec2 uv, vec2 p, float t, vec2 ctr){
     vec3 hcol=vec3(0.0);
     /* 待处理：还没点「开始消除」，只给一层半透明指示色，让用户看清涂到哪 */
     if(u_healPending>0.5){
-      return mix(src(uv), vec3(0.24,0.58,1.0), 0.42);
+      /* 待处理层不再用高饱和蓝（它和照片、和 canvas 层颜色互相打架，看着像荧光笔）。
+         改成中性雾化白＝「这块已被框选、还没擦」，再按遮罩梯度描一圈细亮边，
+         让人一眼看出这是个待挖掉的洞，而不是涂了层颜色。 */
+      vec2 hp=clamp(p,0.0,1.0);
+      float mm=texture2D(u_maskPaint,hp).a;
+      vec2 hpx=1.2/u_outSize;
+      float ng=(texture2D(u_maskPaint,clamp(hp+vec2(hpx.x,0.0),0.0,1.0)).a
+               +texture2D(u_maskPaint,clamp(hp-vec2(hpx.x,0.0),0.0,1.0)).a
+               +texture2D(u_maskPaint,clamp(hp+vec2(0.0,hpx.y),0.0,1.0)).a
+               +texture2D(u_maskPaint,clamp(hp-vec2(0.0,hpx.y),0.0,1.0)).a)*0.25;
+      /* 描边必须看「联合轮廓」，不能看单笔边缘：往复涂抹相邻两条的边会留下
+         波浪状起伏，用 1 像素邻域去描，每条边都会被描亮，看上去像贴了多少条胶带。
+         这里在 4.5 像素半径上取 8 点最小值，只有离真正外轮廓 4.5px 以内才描亮。 */
+      vec2 hpyy=4.5/u_outSize;
+      float n8=min(
+        min(min(texture2D(u_maskPaint,clamp(hp+vec2(hpyy.x,0.0),0.0,1.0)).a,
+                texture2D(u_maskPaint,clamp(hp-vec2(hpyy.x,0.0),0.0,1.0)).a),
+            min(texture2D(u_maskPaint,clamp(hp+vec2(0.0,hpyy.y),0.0,1.0)).a,
+                texture2D(u_maskPaint,clamp(hp-vec2(0.0,hpyy.y),0.0,1.0)).a)),
+        min(min(texture2D(u_maskPaint,clamp(hp+vec2(hpyy.x,hpyy.y)*0.72,0.0,1.0)).a,
+                texture2D(u_maskPaint,clamp(hp-vec2(hpyy.x,hpyy.y)*0.72,0.0,1.0)).a),
+            min(texture2D(u_maskPaint,clamp(hp+vec2(hpyy.x,-hpyy.y)*0.72,0.0,1.0)).a,
+                texture2D(u_maskPaint,clamp(hp-vec2(hpyy.x,-hpyy.y)*0.72,0.0,1.0)).a)));
+      /* 阈值抬高到 0.42：擦笔是掰遮罩，羽化会留下 0.4~0.6 的中间值，
+         阈值太低就会在这些地方留一层洗不掉的灰雾。 */
+      float body=smoothstep(0.42,0.80,mm);
+      float rim=clamp((mm-n8)*2.8,0.0,1.0);
+      float orim=clamp((ng-mm)*3.0,0.0,1.0);
+      vec3 s0=src(uv);
+      /* 内部先去饱和再压一层极淡的雾：读起来是「这块被框出来了、还没擦」，
+         而不是「涂了一层白漆」—— 白漆会盖住底下物体的形状，反而看不清涂到哪。 */
+      vec3 ds=mix(s0,vec3(luma(s0)),0.55);
+      vec3 c=mix(ds,vec3(0.90,0.92,0.97),0.12*body);
+      c=mix(c,vec3(1.0),0.55*rim);
+      c=mix(c,vec3(1.0),0.20*orim*body);
+      return c;
     }
     if(u_healGenOn>0.5){
       /* 2.0.1 · MI-GAN 生成层优先：洞里的像素由模型整块重画，
@@ -12165,6 +12245,7 @@ const healGenTex=healFieldAvailable?gl.createTexture():null;
 let healGenOn=false;
 /* 2.0.3 · 涂抹与计算分离：涂的时候只画遮罩（shader 里显示蓝色待处理层），
    点「开始消除」才真正跑模型或纹理补全，避免一边画一边算导致的卡顿。 */
+let healErase=false;     // 消除笔的「擦掉涂过的部分」模式（不改照片，只擦遮罩）
 let healModel='migan';    // 'migan' 离线生成 / 'texture' 快速纹理补全
 let healReady=false;      // true = 已经点过开始消除，允许出结果
 let healBusy=false;       // 正在算，防止重复触发
@@ -13250,7 +13331,7 @@ function maskPaintSignature(){
   }).join('|');}).join(';')
     +'|H:'+(state.brushStrokes||[]).filter(st=>st.type===5).map(st=>{
       const pts=st.pts||[], last=pts[pts.length-1]||[0,0];
-      return st.size.toFixed(3)+','+(st.strength===undefined?.9:st.strength).toFixed(2)
+      return (st.erase?'E:':'')+st.size.toFixed(3)+','+(st.strength===undefined?.9:st.strength).toFixed(2)
         +','+pts.length+':'+last[0].toFixed(3)+','+last[1].toFixed(3);
     }).join(';');
 }
@@ -13264,7 +13345,9 @@ function rasterHeal(){
   (state.brushStrokes||[]).forEach(st=>{
     if(st.type!==5) return;
     const pts=st.pts||[]; if(!pts.length) return;
-    x.globalAlpha=clamp(st.strength===undefined?.9:st.strength,0,1);
+    /* 擦笔按顺序把前面涂出来的遮罩挖掉，所以「涂多了 → 擦回去」是局部可逆的 */
+    x.globalCompositeOperation=st.erase?'destination-out':'lighter';
+    x.globalAlpha=st.erase?1:clamp(st.strength===undefined?.9:st.strength,0,1);
     /* grow 2px：把物体边缘的残留 / 光晕一起纳入，避免留一圈假边（与
        exemplar-based content-aware fill 的 grow 参数同理） */
     x.lineWidth=Math.max(3,(st.size||.035)*2*MASK_N+4);
@@ -13283,7 +13366,10 @@ function rasterHeal(){
     for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){
       const yy=y+dy,x2=xx+dx;
       if(yy<0||yy>=MASK_N||x2<0||x2>=MASK_N) continue;
-      acc+=src[(yy*MASK_N+x2)*4]; cnt++;
+      const o=(yy*MASK_N+x2)*4;
+      /* 必须乘 alpha：擦笔走 destination-out 时 RGB 还可能留着，
+         只看 R 通道会把「擦过的地方」当成还在，洞挖不掉。 */
+      acc+=src[o]*src[o+3]/255; cnt++;
     }
     const i=(y*MASK_N+xx)*4;
     out[i]=out[i+1]=out[i+2]=acc/cnt; out[i+3]=255;
@@ -13441,14 +13527,25 @@ function healAITry(){
   if(!healFieldAvailable||!healStrokes().length) return;
   const job=++healAIJob;
   const first=!HEAL_AI.sess;
+  /* healBusy 以前只在局部变量里兜着，UI 上永远看不到「计算中…」，
+     用户会以为点空了、反复点。现在它真正驱动 HUD 与面板两个按钮。 */
+  healBusy=true;
   healAIToast(first?'正在加载消除模型（首次约 27MB）…':'正在重建纹理…');
+  try{ if(typeof IP!=='undefined'&&IP.syncHud) IP.syncHud(true); }catch(err){}
+  try{ buildPanel(true); }catch(err){}
   healAIRun().then(ok=>{
     if(job!==healAIJob) return;
+    healBusy=false;
+    try{ if(typeof IP!=='undefined'&&IP.syncHud) IP.syncHud(true); }catch(err){}
+    try{ buildPanel(true); }catch(err){}
     if(ok) healAIToast('消除完成 · '+HEAL_AI.lastMs+' ms');
     else healAIToast('消除未生效，已回退到纹理补全');
   }).catch(e=>{
     if(job!==healAIJob) return;
+    healBusy=false;
     healGenOn=false;
+    try{ if(typeof IP!=='undefined'&&IP.syncHud) IP.syncHud(true); }catch(err){}
+    try{ buildPanel(true); }catch(err){}
     healAIToast('消除引擎不可用：'+(e&&e.message?e.message:'未知错误'));
   });
 }
@@ -23144,6 +23241,45 @@ function fxSlider(r,i,label,key,min,max,step,fmt){
   inp.addEventListener('change',()=>{commit(bf);bf=null;});
   wrap.append(h,inp); show(); return wrap;
 }
+/* 2.0.5 · 消除控制卡：引擎 / 笔刷大小 / 开始消除，一次给全。
+   原来这三样散落在面板底部（引擎在最下、开始消除更下），手机上要滚两屏。 */
+function buildHealCard(){
+  const box=document.createElement('div'); box.className='heal-card';
+  const head=document.createElement('div'); head.className='heal-head';
+  head.innerHTML='<b>消除引擎</b><span>'+
+    (healModel==='migan'?'逐像素重画，痕迹最干净 · 约 5-8 秒':'按周围纹理即时补 · 小瑕疵秒出')+'</span>';
+  box.append(head);
+  box.append(chipRow([
+    {id:'migan',name:'MI-GAN 生成'},
+    {id:'texture',name:'快速纹理'}
+  ],healModel,id=>{
+    healModel=id; healGenOn=false; healReady=false; render(); buildPanel(true);
+    toast(id==='migan'?'已选 MI-GAN：涂完点「开始消除」，约 5-8 秒'
+      :'已选快速纹理：涂完点「开始消除」，几乎立刻；大面积会自动改用 MI-GAN');
+  }));
+
+  const n=healStrokes().length;
+  const busy=(typeof healBusy!=='undefined')&&healBusy;
+  const okDone=(typeof healGenOn!=='undefined')&&healGenOn;
+  let label='✦ 开始消除', bcls='heal-go';
+  if(busy){ label='正在计算…'; bcls+=' wait'; }
+  else if(okDone&&n) label='↻ 重新消除';
+  else if(!n){ label='先在照片上涂出要消除的区域'; bcls+=' wait'; }
+  const go=document.createElement('button');
+  go.className=bcls; go.textContent=label;
+  if(!n||busy) go.setAttribute('aria-disabled','true'); else go.onclick=healCommit;
+  box.append(go);
+
+  const stEl=document.createElement('div'); stEl.className='heal-state';
+  stEl.innerHTML= busy
+    ? '模型正在补这块区域，你可以继续涂'
+    : (okDone?'<b class="ok">✓ 已完成</b> · 再涂会回到待处理'
+      : (n?'<b class="warn">'+n+' 笔待处理</b> · 涂满整个物体再点上面，留边会被「重画」一部分'
+        : '<b>提示</b> · 把要去掉的东西整个涂住；只涂一半，模型会把它重画出来'));
+  stEl.classList.add(okDone?'done':(n?'pending':'idle'));
+  box.append(stEl);
+  return box;
+}
 function buildElements(p){
   /* v1.0.38：消除暂不支持，旧存档 / 热更新前的状态不要卡在消除笔里 */
   if(!HEAL_ON&&(drawMode==='brush5'||drawMode==='place5')) drawMode=null;
@@ -23165,8 +23301,11 @@ function buildElements(p){
     quit.classList.add('accent');
     bar.append(txt,quit); p.append(bar);
   }
-  /* 1. 添加 */
-  const a=section('添加元素');
+  /* 1. 添加
+     2.0.5 · 消除模式下这块要收起来：用户此刻只关心「涂哪儿、什么时候算」，
+     文字/贴纸/形状/涂鸦四个入口对他全是干扰，还把「开始消除」压到屏幕外。 */
+  const healMode=(drawMode==='brush5'&&HEAL_ON);
+  const a=section(healMode?'消除笔':'添加元素');
   const grid=document.createElement('div'); grid.className='add-grid';
   const mkAdd=(key,label,fn,active,off)=>{
     const b=document.createElement('button'); b.className='add-btn'+(active?' active':'')+(off?' off':'');
@@ -23185,7 +23324,12 @@ function buildElements(p){
       buildPanel(true);
     },drawMode==='pen')
   );
-  a.append(grid);
+  if(healMode){
+    /* 引擎 + 开始消除提到最上面，涂完眼睛不用离开画面往下找 */
+    a.append(buildHealCard());
+  }else{
+    a.append(grid);
+  }
 
   const fxHead=document.createElement('div'); fxHead.className='fx-section-head';
   fxHead.innerHTML='<b>像素效果</b><small>'+(brushMode==='brush'?'在照片上涂抹':'点一下放一个可调圆形')+'</small>';
@@ -23221,27 +23365,7 @@ function buildElements(p){
     a.append(n);
   }
   if(brushMode==='brush'){
-    /* 2.0.3 · 消除笔：先选引擎，涂完再点「开始消除」。涂抹过程不计算，所以不卡。 */
-    if(drawMode==='brush5'){
-      const box=document.createElement('div');
-      box.append(hint('<b>消除引擎</b> · 引擎不同，效果和速度差很多'));
-      box.append(chipRow([
-        {id:'migan',name:'MI-GAN 生成 · 质量最好'},
-        {id:'texture',name:'快速纹理 · 秒出'}
-      ],healModel,id=>{
-        healModel=id; healGenOn=false; healReady=false; render(); buildPanel(true);
-        toast(id==='migan'?'已选 MI-GAN：涂完点开始消除，约 5-8 秒':'已选快速纹理：涂完点开始消除，几乎立刻');
-      }));
-      const has=healStrokes().length;
-      box.append(button(has?'✦ 开始消除':'先涂抹，再点这里',healCommit,has?'':'sm'));
-      if(has){
-        const st2=document.createElement('div'); st2.className='hint';
-        st2.innerHTML=healGenOn?'✓ 已生成，继续涂会重置为待处理':(healReady?'已提交计算…':'待处理 · 涂抹区为蓝色提示层');
-        box.append(st2);
-      }
-      a.append(box);
-    }
-    a.append(slider('brushSize','笔刷大小',.008,.16,.002,'%',.035));
+    if(!healMode) a.append(slider('brushSize','笔刷大小',.008,.16,.002,'%',.055));
     a.append(slider('brushStrength','效果强度',0,1,.01,'%',.9));
     const pts=state.brushStrokes.reduce((n,st)=>n+st.pts.length,0);
     const bstat=document.createElement('div'); bstat.className='row';
@@ -31151,7 +31275,7 @@ function initSubPages(){
 const IP={
   drag:null, ptrs:new Map(), pinch:null, hud:null, key:'', frame:0, tempErase:false,
   /* v1.0.89 · 可视化：默认「范围」与「笔刷痕迹」都开，用户可在 HUD 一键关 */
-  showRange:true, showTrail:true,
+  showRange:true, showTrail:false,
   layer:null, rangeCv:null, rangeKey:'', visW:0, visH:0,
   _bokSrc:null, _bokViz:null,
   kind(){
@@ -31188,7 +31312,8 @@ const IP={
     return {kind,idx:-1,strokes:state.brushStrokes,size:state.brushSize,
       feather:.5,mode:'add',min:.008,max:.16,limit:80,
       setSize:v=>{state.brushSize=clamp(v,.008,.16);},
-      setFeather:()=>{},setMode:()=>{},modes:null,tag:'效果笔刷'};
+      setFeather:()=>{},setMode:()=>{},modes:null,
+      tag:(typeof drawMode==='string'&&drawMode==='brush5')?'消除笔':'效果笔刷'};
   },
   pressure(e){
     return (e&&e.pointerType==='pen'&&e.pressure>0)?clamp(e.pressure,.15,1):1;
@@ -31207,6 +31332,9 @@ const IP={
     if(c.kind==='fx'){
       st.type=parseInt(drawMode.slice(5),10)||1;
       st.strength=state.brushStrength;
+      /* 擦除涂过的部分：只挖遮罩，不动照片。涂多了能局部收回，
+         不用整笔撤销再重涂。 */
+      st.erase=(typeof healErase!=='undefined')&&healErase?true:false;
     }
     return st;
   },
@@ -31241,6 +31369,13 @@ const IP={
     if(kind==='mask'){ const m=state.masks[idx]; m.on=true; m.src='paint'; }
     if(kind==='bokeh'){ state.bokeh.on=true; }
     this.drag={kind,idx,before,st,c,lastQ:q};
+    /* 起笔就把工具条淡下去：手机上它横在画面下三分之一，
+       涂到下半部时正好挡住自己想看的区域。松手立刻恢复。 */
+    try{ if(this.hud){
+      this.hud.style.animation='none';
+      this.hud.style.transition='opacity .16s ease';
+      this.hud.style.opacity='.32';
+    } }catch(err){}
     if(kind==='mask') maskDrag={before,idx};
     if(kind==='bokeh') bokDrag={before};
     if(kind==='fx') elDrag={mode:'brush',before,id:'brush-tmp'};
@@ -31279,6 +31414,7 @@ const IP={
     this.rebuild(d.kind,d.idx,true);
     try{ commit(d.before); }catch(err){}
     this.drag=null; maskDrag=null; bokDrag=null; elDrag=null;
+    try{ if(this.hud){ this.hud.style.opacity='1'; } }catch(err){}
     try{ syncUI(); }catch(err){}
     try{ buildPanel(true); }catch(err){}
     this.rangeKey='';
@@ -31343,7 +31479,9 @@ const IP={
     if(what==='range') this.showRange=!this.showRange;
     else this.showTrail=!this.showTrail;
     try{ localStorage.setItem('iris_paint_vis',
-      JSON.stringify({range:this.showRange,trail:this.showTrail})); }catch(e){}
+      JSON.stringify({range:this.showRange,trail:this.showTrail}));
+      localStorage.setItem('iris_paint_vis_v2',
+        JSON.stringify({range:this.showRange,trail:this.showTrail})); }catch(e){}
     this.rangeKey=''; this.key='';
     this.syncHud(true); this.paintVis();
     /* 面板状态条上的范围 / 痕迹也要跟着变，别停留在旧文案 */
@@ -31394,7 +31532,9 @@ const IP={
   strokeColor(k,mode){
     if(k==='mask') return mode==='erase'?'255,105,105':'123,167,255';
     if(k==='bokeh') return mode==='blur'?'96,140,235':'123,167,255';
-    return '70,205,200';
+    /* 消除笔：用中性白而不是青色荧光带 —— 白色在任何照片上都读作「已选中」，
+       青色只会让人以为是加了一种效果。 */
+    return '245,247,252';
   },
   redrawRange(c,W,H,dpr,k){
     const cv=this.rangeCv;
@@ -31408,7 +31548,10 @@ const IP={
     if(!(sx>1&&sy>1)) return;
     const strokes=c.strokes||[];
 
-    if(this.showRange){
+    /* 消除笔不画 canvas 色带：shader 里已经有「去饱和 + 淡雾 + 联合轮廓」，
+       再叠一层白色半透明带会翻倍变白，点完「开始消除」后还会盖在生成结果上，
+       看着像没生效。 */
+    if(this.showRange&&k!=='fx'){
       /* ① 笔迹软色带 —— 「我涂过哪些地方」，擦除笔直接从色带上挖掉。
          用 q→屏幕的非等比变换，q 空间的正圆自然变成屏幕上的椭圆，
          与 shader / 遮罩栅格化用的是同一套坐标，绝不偏移。 */
@@ -31419,7 +31562,7 @@ const IP={
         const fe=clamp(st.feather===undefined?c.feather:st.feather,.02,.95);
         const press=clamp(st.press===undefined?1:st.press,.15,1);
         const mode=st.mode||c.mode;
-        const erase=(k==='mask'&&mode==='erase');
+        const erase=(k==='mask'&&mode==='erase')||(k==='fx'&&st.erase);
         const rgb=this.strokeColor(k,mode);
         x.globalCompositeOperation=erase?'destination-out':'source-over';
         x.setTransform(dpr*sx,0,0,dpr*sy,dpr*A[0],dpr*A[1]);
@@ -31488,53 +31631,51 @@ const IP={
     if(!brushCursor) return;
     const [px,py]=brushCursor, U=photoUnits();
     const s=clamp(c.size,.008,.24);
-    const fe=clamp(c.feather,.02,.95);
-    const rx=Math.max(6,s*U[0]), ry=Math.max(6,s*U[1]);
+    const rx=Math.max(8,s*U[0]), ry=Math.max(8,s*U[1]);
     let erase=false;
-    try{ erase=(c.mode==='erase'||IP.tempErase); }catch(e){}
-    const rgb=erase?'255,105,105':'123,167,255';
-    /* 外发光 + 淡填充 */
+    try{ erase=(c.mode==='erase'||IP.tempErase||(c.kind==='fx'&&healErase)); }catch(e){}
+    /* 消除笔圈一律用白，与「擦除蒙版」的语义一致；擦除模式才转暖红 */
+    const rgb=erase?'255,118,108':(c.kind==='fx'?'255,255,255':'123,167,255');
+    const live=!!this.drag;
+
+    /* ① 内侧极淡压暗：让圈里的照片稍微退后一点，环本身就更清楚，
+       比原来那层彩色填充干净得多 */
     x.save();
-    x.shadowColor='rgba('+rgb+',.55)'; x.shadowBlur=12;
     x.beginPath(); x.ellipse(px,py,rx,ry,0,0,Math.PI*2);
-    x.fillStyle='rgba('+rgb+',.10)'; x.fill();
+    x.fillStyle='rgba(10,12,18,.10)'; x.fill();
     x.restore();
-    /* 外圈虚线＝笔刷实际作用范围 */
-    x.save(); x.setLineDash([5,4]); x.lineWidth=1.6;
-    x.strokeStyle='rgba('+rgb+',.95)';
-    x.beginPath(); x.ellipse(px,py,rx,ry,0,0,Math.PI*2); x.stroke();
-    /* 内圈＝硬芯边界，软边有多宽一眼可见 */
-    x.setLineDash([2,4]); x.lineWidth=1;
-    x.strokeStyle='rgba('+rgb+',.5)';
-    x.beginPath();
-    x.ellipse(px,py,Math.max(2,rx*(1-fe)),Math.max(2,ry*(1-fe)),0,0,Math.PI*2);
-    x.stroke();
+
+    /* ② 双色同心环：深色在外保证浅底可见，亮色在内保证深底可见。
+       单环在沙滩这种中间调上会糊掉，双环才全天候可读。 */
+    x.save();
+    x.lineJoin='round'; x.lineCap='round';
+    x.beginPath(); x.ellipse(px,py,rx,ry,0,0,Math.PI*2);
+    x.lineWidth=3; x.strokeStyle='rgba(8,10,16,.42)'; x.stroke();
+    x.beginPath(); x.ellipse(px,py,rx,ry,0,0,Math.PI*2);
+    x.lineWidth=1.4; x.strokeStyle='rgba('+rgb+',.98)'; x.stroke();
     x.restore();
-    /* 中心十字准星 */
-    x.save(); x.lineWidth=1; x.strokeStyle='rgba('+rgb+',.9)';
-    x.beginPath();
-    x.moveTo(px-6,py); x.lineTo(px-2.5,py);
-    x.moveTo(px+2.5,py); x.lineTo(px+6,py);
-    x.moveTo(px,py-6); x.lineTo(px,py-2.5);
-    x.moveTo(px,py+2.5); x.lineTo(px,py+6);
-    x.stroke();
-    x.beginPath(); x.arc(px,py,1.6,0,Math.PI*2);
-    x.fillStyle=erase?'#ff6969':'#ffd60a'; x.fill();
+
+    /* ③ 中心点：拖动时放大成实心小圆，提示「这里正在作用」 */
+    x.save();
+    x.beginPath(); x.arc(px,py,live?3.2:2.2,0,Math.PI*2);
+    x.fillStyle='rgba('+rgb+',1)'; x.fill();
+    x.lineWidth=1; x.strokeStyle='rgba(8,10,16,.5)'; x.stroke();
     x.restore();
-    /* 大小读数气泡，跟着手指走 */
-    const label=Math.round(s*100)+'%';
-    x.save(); x.font='700 10px -apple-system,BlinkMacSystemFont,sans-serif';
-    const tw=x.measureText(label).width+12;
-    let bx=px+rx+8, by=py-ry-6;
-    if(bx+tw>W-4) bx=px-rx-tw-8;
-    if(by<4) by=py+ry+2;
-    x.fillStyle='rgba(18,18,23,.88)'; x.strokeStyle='rgba('+rgb+',.6)';
-    x.lineWidth=1; x.beginPath();
-    /* iOS 16 / 老 WebView 没有 roundRect，退回直角矩形不影响功能 */
-    try{ x.roundRect(bx,by,tw,18,7); }catch(e){ x.rect(bx,by,tw,18); }
-    x.fill(); x.stroke();
-    x.fillStyle='#fff'; x.textBaseline='middle'; x.textAlign='center';
-    x.fillText(label,bx+tw/2,by+9.5); x.restore();
+
+    /* ④ 大小读数只在真正拖动时给，静止时不留任何装饰 —— 原来常驻的气泡框
+       （深色圆角矩形＋描边）在照片上像贴了一张标签 */
+    if(live){
+      const label=Math.round(s*100)+'%';
+      x.save();
+      x.font='600 10px -apple-system,BlinkMacSystemFont,sans-serif';
+      x.textAlign='center'; x.textBaseline='top';
+      const ty=py+ry+7;
+      x.lineWidth=3; x.strokeStyle='rgba(8,10,16,.62)';
+      x.strokeText(label,px,ty);
+      x.fillStyle='rgba('+rgb+',.99)';
+      x.fillText(label,px,ty);
+      x.restore();
+    }
   },
   paintVis(dpr){
     const k=this.kind();
@@ -31594,6 +31735,18 @@ const IP={
         ev.preventDefault(); ev.stopPropagation();
         const a=b.dataset.ip;
         if(a==='done'){ IP.finish(); toast('已完成涂抹 · 想再看范围，点面板里的「范围预览」'); return; }
+        if(a==='erase'){
+          healErase=!healErase;
+          IP.syncHud(true); IP.paintVis();
+          toast(healErase?'擦除涂抹：涂过的地方会从消除区里减掉，照片不变':'已回到涂抹模式');
+          return;
+        }
+        if(a==='heal'){
+          if(typeof healCommit==='function'){
+            try{ healCommit(); }catch(err){ toast('消除失败：'+(err.message||err)); }
+          }
+          return;
+        }
         if(a==='range'||a==='trail'){ IP.toggleVis(a); return; }
         const cc=IP.cfg(); if(!cc) return;
         if(a==='undo') IP.undo();
@@ -31608,32 +31761,54 @@ const IP={
     const modeHtml=(c.modes||[]).map(([id,label])=>
       '<button data-ip="mode:'+id+'"'+(c.mode===id?' class="on"':'')+
       ' title="'+label+'">'+label+'</button>').join('');
-    const doneLbl='✓<span class="ip-btxt">完成</span>';
     const rangeCls=this.showRange?' class="on"':'';
     const trailCls=this.showTrail?' class="on"':'';
+    /* 消除笔是「涂完还要按一下才算」，所以主操作必须是「开始消除」，
+       而且必须在工具条里 —— 原来它藏在面板最底部，手机上要滚两屏才找得到。 */
+    const isHeal=c.kind==='fx'&&(typeof drawMode==='string'&&drawMode==='brush5');
+    let primary='';
+    if(isHeal){
+      const n=(typeof healStrokes==='function')?healStrokes().length:0;
+      const busy=(typeof healBusy!=='undefined')&&healBusy;
+      const done=(typeof healGenOn!=='undefined')&&healGenOn;
+      if(busy) primary='<button class="ip-done ip-wait" data-ip="heal" disabled>计算中…</button>';
+      else if(done) primary='<button class="ip-done" data-ip="heal">↻ 重新消除</button>';
+      else if(n) primary='<button class="ip-done" data-ip="heal">✦ 开始消除</button>';
+      else primary='<button class="ip-done ip-wait" data-ip="heal" disabled>先涂抹</button>';
+    }else{
+      primary='<button class="ip-done" data-ip="done" title="完成并退出涂抹">✓<span class="ip-btxt">完成</span></button>';
+    }
+    /* 计数只算「往上涂」的笔：擦笔是减操作，算进去会让人以为还剩那么多 */
+    const healInk=(typeof healStrokes==='function')?healStrokes().filter(st=>!st.erase).length:0;
+    const healNote=isHeal
+      ? (healInk? healInk+' 处待消除':'把要去掉的东西整个涂住')
+      : '';
+    const eraseBtn=isHeal?'<button data-ip="erase" class="ip-erasor'+(healErase?' on':'')+
+      '" title="擦掉涂过的部分（不动照片）">◐<span class="ip-vtxt">擦</span></button>':'';
     h.innerHTML=
-      '<div class="ip-row">'+
+      '<div class="ip-row ip-main">'+
         '<i class="ip-dot"></i><span class="ip-tag">'+c.tag+'</span>'+
-        modeHtml+'<span class="ip-sp"></span>'+
-        '<button data-ip="undo" title="撤销上一笔 (Ctrl/⌘+Z)">↶</button>'+
-        '<button data-ip="clear" title="清空当前笔迹">✕</button>'+
-        '<button class="ip-done" data-ip="done" title="完成并退出涂抹">'+doneLbl+'</button>'+
+        modeHtml+
+        (healNote?'<span class="ip-note">'+healNote+'</span>':'')+
+        '<span class="ip-sp"></span>'+
+        eraseBtn+
+        primary+
       '</div>'+
       '<div class="ip-row">'+
-        '<span class="ip-lb">大小</span>'+
         '<button data-ip="size:-1" title="缩小笔刷（[ / 滚轮下）">−</button>'+
         '<b class="ip-val">'+Math.round(c.size*100)+'%</b>'+
         '<button data-ip="size:1" title="放大笔刷（] / 滚轮上）">＋</button>'+
         (c.kind==='fx'?'':
           '<button data-ip="feather" title="切换边缘软硬"><span class="ip-btxt">边缘 </span>'+
           Math.round(c.feather*100)+'%</button>')+
+        '<span class="ip-sep"></span>'+
+        '<button data-ip="undo" title="撤销上一笔 (Ctrl/⌘+Z)">↶</button>'+
+        '<button data-ip="clear" title="清空当前笔迹">✕</button>'+
         '<span class="ip-sp"></span>'+
-        '<button data-ip="range"'+rangeCls+' title="显示/隐藏涂过的范围">◉<span class="ip-vtxt">范围</span></button>'+
+        (isHeal?'':'<button data-ip="range"'+rangeCls+' title="显示/隐藏涂过的范围">◉<span class="ip-vtxt">范围</span></button>')+
         '<button data-ip="trail"'+trailCls+' title="显示/隐藏笔刷痕迹">✎<span class="ip-vtxt">痕迹</span></button>'+
-        '<span class="ip-count">'+c.strokes.length+'<span class="ip-btxt"> 笔</span></span>'+
-      '</div>'+
-      '<div class="ip-row ip-tips"><span>◉ 范围＝涂过的地方 · ✎ 痕迹＝笔尖路径 · 淡彩＝实际生效选区</span>'+
-        '<span>滚轮 / [ ] 调大小 · 双指捏合 · 右键 / Alt 临时擦除 · Esc 退出</span></div>';
+        (isHeal?'':'<button data-ip="done" title="完成并退出涂抹">✓</button>')+
+      '</div>';
   },
   /* 双指捏合直接调笔刷大小，不用回面板 */
   pinchBegin(){
@@ -31651,9 +31826,12 @@ const IP={
 window.IrisPaint=IP;
 /* 范围 / 痕迹开关是界面偏好，刷新后保留 */
 try{
-  const _pv=JSON.parse(localStorage.getItem('iris_paint_vis')||'{}');
+  /* v2 覆盖一次旧的「痕迹默认开」：那层白虚线＋起点圆点是纯工程视图，
+     照片上像测量线，普通用户根本不需要。老用户存的旧偏好一并作废。 */
+  const _pv=JSON.parse(localStorage.getItem('iris_paint_vis_v2')||'{}');
   if(typeof _pv.range==='boolean') IP.showRange=_pv.range;
-  if(typeof _pv.trail==='boolean') IP.showTrail=_pv.trail;
+  else IP.showTrail=false;
+  if(typeof _pv.trail==='boolean') IP.showTrail=_pv.trail; else IP.showTrail=false;
 }catch(e){}
 /* 失焦 / 切后台兜底：手势不再卡在「正在拖」状态 */
 window.addEventListener('blur',()=>{ try{ if(IP.drag) IP.end(); }catch(err){} });
