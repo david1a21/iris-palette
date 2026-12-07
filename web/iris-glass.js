@@ -26,38 +26,112 @@
     'uniform vec2 u_vp;',         // 视口 CSS 尺寸
     'uniform vec4 u_rect;',       // 玻璃在视口里的位置 x,y,w,h
     'uniform float u_blur;',
-    'uniform float u_edge;',      // 边缘折射强度（占高度比例）
-    'uniform float u_rim;',       // rim 高光强度
+    'uniform float u_edge;',      // 边缘折射（px）
+    'uniform float u_rim;',       // rim 高光
     'uniform float u_tint;',      // 压暗染色
     'uniform float u_light;',     // 整体提亮
+    'uniform float u_corner;',    // 四角额外折射（px）
+    'uniform float u_ripple;',    // 边缘细波纹（px）
     'varying vec2 v;',
 
-    'float rr(vec2 c, vec2 s, float r){',
-    '  vec2 p = c*s - s*0.5;',
-    '  vec2 q = abs(p) - (s*0.5 - r);',
-    '  return length(max(q,0.0)) + min(max(q.x,q.y),0.0) - r;',
+    // ── 三个 SDF，写法照抄上游 container.js 的 roundedRectDistance / circleDistance / pillDistance ──
+    'float roundedRectDistance(vec2 coord, vec2 size, float radius){',
+    '  vec2 center = size*0.5;',
+    '  vec2 pixelCoord = coord*size;',
+    '  vec2 toCorner = abs(pixelCoord - center) - (center - radius);',
+    '  float outsideCorner = length(max(toCorner, 0.0));',
+    '  float insideCorner = min(max(toCorner.x, toCorner.y), 0.0);',
+    '  return outsideCorner + insideCorner - radius;',
+    '}',
+    'float circleDistance(vec2 coord, vec2 size, float radius){',
+    '  vec2 center = vec2(0.5,0.5);',
+    '  return length(coord*size - center*size) - radius;',
+    '}',
+    'bool isPill(vec2 size, float radius){',
+    '  return abs(radius - size.y*0.5) < 2.0 && size.x > size.y + 4.0;',
+    '}',
+    'bool isCircle(vec2 size, float radius){',
+    '  float m = min(size.x, size.y);',
+    '  return abs(radius - m*0.5) < 1.5 && abs(size.x - size.y) < 4.0;',
+    '}',
+    'float pillDistance(vec2 coord, vec2 size, float radius){',
+    '  vec2 center = size*0.5;',
+    '  vec2 pixelCoord = coord*size;',
+    '  vec2 a = vec2(radius, center.y);',
+    '  vec2 b = vec2(size.x - radius, center.y);',
+    '  vec2 axis = b - a;',
+    '  float len2 = dot(axis,axis);',
+    '  if (len2 > 0.0) {',
+    '    float t = clamp(dot(pixelCoord - a, axis)/len2, 0.0, 1.0);',
+    '    return length(pixelCoord - (a + t*axis)) - radius;',
+    '  }',
+    '  return length(pixelCoord - center) - radius;',
+    '}',
+    'vec2 pillNormal(vec2 coord, vec2 size, float radius){',
+    '  vec2 pixelCoord = coord*size;',
+    '  vec2 a = vec2(radius, size.y*0.5);',
+    '  vec2 b = vec2(size.x - radius, size.y*0.5);',
+    '  vec2 axis = b - a;',
+    '  float len2 = dot(axis,axis);',
+    '  vec2 np = pixelCoord - a;',
+    '  if (len2 > 0.0) {',
+    '    float t = clamp(dot(np,axis)/len2, 0.0, 1.0);',
+    '    np = pixelCoord - (a + t*axis);',
+    '  }',
+    '  return length(np) > 0.0 ? normalize(np) : vec2(0.0,1.0);',
+    '}',
+
+    // 上游的 sampledGradient：在玻璃背后上/中/下各取一行，混成「这层玻璃自己的厚度色」。
+    // 有它颜色才会跟着照片走；没有它就永远是一块灰玻璃。
+    'vec3 gradientAt(vec2 c){',
+    '  float bx = u_rect.x/u_vp.x;',
+    '  float bw = u_rect.z/u_vp.x;',
+    '  float ty = clamp((u_rect.y + u_rect.w*0.12)/u_vp.y, 0.0, 1.0);',
+    '  float my = clamp((u_rect.y + u_rect.w*0.50)/u_vp.y, 0.0, 1.0);',
+    '  float by = clamp((u_rect.y + u_rect.w*0.88)/u_vp.y, 0.0, 1.0);',
+    '  vec3 tC = vec3(0.0); vec3 mC = vec3(0.0); vec3 bC = vec3(0.0);',
+    '  for (int k=0;k<7;k++){',
+    '    float fx = clamp(bx + bw*(0.12 + 0.76*float(k)/6.0), 0.0, 1.0);',
+    '    tC += texture2D(u_image, vec2(fx, ty)).rgb;',
+    '    mC += texture2D(u_image, vec2(fx, my)).rgb;',
+    '    bC += texture2D(u_image, vec2(fx, by)).rgb;',
+    '  }',
+    '  tC /= 7.0; mC /= 7.0; bC /= 7.0;',
+    '  if (c.y < 0.5) return mix(tC, mC, c.y*2.0);',
+    '  return mix(mC, bC, (c.y-0.5)*2.0);',
     '}',
 
     'void main(){',
     '  vec2 c = v;',
     '  vec2 px = c * u_res;',
-    '  float sd = rr(c, u_res, u_radius);',   // <0 在内部
-    '  float d = max(-sd, 0.0);',             // 距边缘的像素，越大越靠里
-    '  vec2 p = px - u_res*0.5;',
-    '  vec2 n = normalize(p + vec2(1e-5));',   // 由中心指向外的法线
-
-    // 三段衰减：edge 挤、rim 一圈白光、corner 转角额外
+    '  float sd; vec2 n;',
+    '  if (isPill(u_res, u_radius)) { sd = pillDistance(c,u_res,u_radius); n = pillNormal(c,u_res,u_radius); }',
+    '  else if (isCircle(u_res, u_radius)) { sd = circleDistance(c,u_res,u_radius); n = normalize(px - u_res*0.5 + 1e-5); }',
+    '  else { sd = roundedRectDistance(c,u_res,u_radius); n = normalize(px - u_res*0.5 + 1e-5); }',
+    '  float d = max(-sd, 0.0);',
     '  float hi = max(u_res.x, u_res.y);',
-    '  float edgeI = exp(-d / (hi*0.055));',
-    '  float rimI  = exp(-d / (hi*0.020));',
-    '  vec2 off = n * (edgeI * u_edge + rimI * u_rim * 0.35);',
 
-    // 视口坐标 → 采样，位移作用在视口空间，这样边缘才会真的「压弯」背景
-    '  vec2 vpp = u_rect.xy + c*u_rect.zw + off;',
-    '  vec2 uv = vpp / u_vp;',
+    // 三段衰减（上游 baseIntensity / edgeIntensity / rimIntensity）
+    '  float baseI = 1.0 - exp(-d/(hi*0.26));',
+    '  float edgeI = exp(-d/(hi*0.055));',
+    '  float rimI  = exp(-d/(hi*0.018));',
 
-    // 9×9 高斯：模糊是玻璃的底味，但核不能大，不然手机扛不住
-    '  vec4 col = vec4(0.0);',
+    // cornerBoost：四角往外的额外掰弯，苹果玻璃最容易认出来的就是这圈
+    '  float cornerDist = max(min(c.x, 1.0-c.x), min(c.y, 1.0-c.y)) * min(u_res.x,u_res.y);',
+    '  float cornerI = exp(-cornerDist*0.30);',
+
+    // ripple：沿边缘一圈 sin 波纹，垂直于法线，玻璃才不是一块死平的塑料
+    '  vec2 perp = vec2(-n.y, n.x);',
+    '  float ripI = sin(d/(min(u_res.x,u_res.y))*25.0) * rimI;',
+
+    '  vec2 off = n * (edgeI*u_edge + rimI*u_rim*0.30 + baseI*hi*0.010)',
+    '           + n * (cornerI*u_corner)',
+    '           + perp * (ripI*u_ripple);',
+
+    '  vec2 uv = (u_rect.xy + c*u_rect.zw + off) / u_vp;',
+
+    // 9×9 高斯（上游 13×13，手机上砍一点核，观感差别很小）
+    '  vec4 bc = vec4(0.0);',
     '  float tw = 0.0;',
     '  float sig = max(u_blur, 0.6);',
     '  vec2 texel = 1.0/u_vp * sig * 0.5;',
@@ -66,30 +140,26 @@
     '      float dd = length(vec2(float(i),float(j)));',
     '      if(dd>4.0) continue;',
     '      float w = exp(-(dd*dd)/(2.0*sig*sig));',
-    '      col += texture2D(u_image, uv + vec2(float(i),float(j))*texel) * w;',
+    '      bc += texture2D(u_image, uv + vec2(float(i),float(j))*texel) * w;',
     '      tw += w;',
     '    }',
     '  }',
-    '  col /= tw;',
+    '  bc /= tw;',
 
-    // 深色玻璃：压暗 + 提一点冷调，白字才站得住
-    '  vec3 base = col.rgb;',
-    '  base = mix(base, vec3(0.055,0.065,0.09), u_tint);',
+    '  vec3 base = bc.rgb;',
+    '  base = mix(base, gradientAt(c), u_tint*0.30);',          // 厚度色
+    '  base = mix(base, vec3(0.055,0.065,0.09), u_tint);',      // 压暗，白字才站得住
     '  base *= u_light;',
-
-    // 立体：上亮下暗，这是 Apple 那层玻璃最容易被忽略的一条
-    '  base *= 0.90 + 0.22*(1.0 - c.y);',
-
-    // rim 白高光 + 1px 内描边，玻璃才「立」起来而不是一片暗雾
+    '  base *= 0.90 + 0.22*(1.0 - c.y);',                       // 上亮下暗
     '  base += vec3(1.0) * rimI * 0.16 * u_rim;',
-    '  base += vec3(1.0) * smoothstep(2.0,0.0,d) * 0.10;',
+    '  base += vec3(1.0) * smoothstep(2.0,0.0,d) * 0.10;',      // 1px 内描边
 
     '  float mask = 1.0 - smoothstep(-1.0, 0.6, sd);',
     '  gl_FragColor = vec4(base, mask);',
     '}'
   ].join('\n');
 
-  var PARAMS = { blur: 8, edge: 0.055, rim: 0.55, tint: 0.40, light: 1.10, dpr: 1.5 };
+  var PARAMS = { blur: 8, edge: 5.5, rim: 0.55, tint: 0.40, light: 1.10, corner: 5, ripple: 1.6, dpr: 1.5 };
   window.__irisGlassFxParams = PARAMS;
 
   /* 采样源：照片按 cover 铺满视口。GL 画布开了 preserveDrawingBuffer，
@@ -170,7 +240,9 @@
       edge: gl.getUniformLocation(pr, 'u_edge'),
       rim: gl.getUniformLocation(pr, 'u_rim'),
       tint: gl.getUniformLocation(pr, 'u_tint'),
-      light: gl.getUniformLocation(pr, 'u_light')
+      light: gl.getUniformLocation(pr, 'u_light'),
+      corner: gl.getUniformLocation(pr, 'u_corner'),
+      ripple: gl.getUniformLocation(pr, 'u_ripple')
     };
 
     this.tex = gl.createTexture();
@@ -220,10 +292,12 @@
     gl.uniform4f(this.u.rect, r.x, r.y, r.w, r.h);
     var P = this.p;
     gl.uniform1f(this.u.blur, P.blur);
-    gl.uniform1f(this.u.edge, P.edge * r.h);
+    gl.uniform1f(this.u.edge, P.edge * (r.h / 60));   // edge 归一化到「60px 高」的基准，控件越小折射越轻
     gl.uniform1f(this.u.rim, P.rim);
     gl.uniform1f(this.u.tint, P.tint);
     gl.uniform1f(this.u.light, P.light);
+    gl.uniform1f(this.u.corner, P.corner * (r.h / 60));
+    gl.uniform1f(this.u.ripple, P.ripple * (r.h / 60));
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
