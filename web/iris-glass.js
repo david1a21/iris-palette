@@ -142,7 +142,7 @@
     // 9×9 高斯（上游 13×13，手机上砍一点核，观感差别很小）
     '  vec4 bc = vec4(0.0);',
     '  float tw = 0.0;',
-    '  float sig = max(u_blur*(1.0 - 0.78*edgeI), 0.7);',
+    '  float sig = max(u_blur*(1.0 - 0.40*edgeI), 0.7);',
     '  vec2 texel = 1.0/u_vp * sig * 0.5;',
     '  for(int i=-4;i<=4;i++){',
     '    for(int j=-4;j<=4;j++){',
@@ -190,23 +190,80 @@
   var coverCtx = cover.getContext('2d');
   var coverDirty = true;
 
+  /* 底层：把照片按「和画面里完全同一套映射」铺到整个视口。
+     这一步是面板能不能算玻璃的命门——上下分栏的布局里，面板背后本来什么都没有，
+     采样只能采到页面的纯底色，于是怎么调都是一块不透明灰板。
+     铺一张和画面无缝衔接的照片到最底层，面板后面就真的「有东西」可透了。 */
+  var bed = null, bedCtx = null;
+  function ensureBed() {
+    if (bed) return bed;
+    bed = document.createElement('canvas');
+    bed.id = 'ig-bed';
+    bedCtx = bed.getContext('2d');
+    document.body.insertBefore(bed, document.body.firstChild);
+    return bed;
+  }
+
+  var ec = document.createElement('canvas');
+  ec.width = ec.height = 1;
+  function edgeColor(src, y0, hh) {
+    try {
+      var sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
+      var c = ec.getContext('2d');
+      c.clearRect(0, 0, 1, 1);
+      c.drawImage(src, 0, Math.round(sh * y0), sw, Math.max(1, Math.round(sh / 2 * hh)), 0, 0, 1, 1);
+      var d = c.getImageData(0, 0, 1, 1).data;
+      return 'rgb(' + d[0] + ',' + d[1] + ',' + d[2] + ')';
+    } catch (e) { return 'rgb(20,22,26)'; }
+  }
+
+  function photoSrc() {
+    var src = null;
+    try { if (typeof LIVE !== 'undefined' && LIVE) src = LIVE.still || LIVE.fullSource || null; } catch (e) {}
+    if (!src) src = document.getElementById('gl');
+    return src;
+  }
+
+  /* 与 stage 里 #gl 的 cover 映射保持同一比例，画面和延伸部分严丝合缝 */
+  function paintBed(src) {
+    ensureBed();
+    var W = Math.round(window.innerWidth), H = Math.round(window.innerHeight);
+    if (bed.width !== W || bed.height !== H) { bed.width = W; bed.height = H; }
+    var sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
+    if (!sw || !sh) return;
+    var st = document.querySelector('.stage');
+    var r = st ? st.getBoundingClientRect() : null;
+    var bW, bH, dx, dy;
+    if (r && r.width > 2 && r.height > 2) {
+      var sc = Math.max(r.width / sw, r.height / sh);
+      bW = sw * sc; bH = sh * sc;
+      dx = r.left + (r.width - bW) / 2;
+      dy = r.top + (r.height - bH) / 2;
+    } else {
+      var sc2 = Math.max(W / sw, H / sh);
+      bW = sw * sc2; bH = sh * sc2;
+      dx = (W - bW) / 2; dy = (H - bH) / 2;
+    }
+    bedCtx.clearRect(0, 0, W, H);
+    /* 照片铺不满的地方（顶栏往上、底部往下）用照片自身的顶色→底色做渐变兜底，
+       否则顶栏背后是「照片之外」，压暗后就是一条死黑的板 */
+    var g = bedCtx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, edgeColor(src, 0, 0.10));
+    g.addColorStop(1, edgeColor(src, 0.90, 0.10));
+    bedCtx.fillStyle = g;
+    bedCtx.fillRect(0, 0, W, H);
+    bedCtx.drawImage(src, dx, dy, bW, bH);
+  }
+
   function capture() {
     var W = Math.round(window.innerWidth), H = Math.round(window.innerHeight);
     if (cover.width !== W || cover.height !== H) { cover.width = W; cover.height = H; }
     coverCtx.clearRect(0, 0, W, H);
-    /* 采样源必须是「当前照片本身」。之前从 #gl 拷帧是个彻底的错误：
-       #gl 的 drawing buffer 取回来是另一幅画面（抽象示意），跟屏幕上那张照片
-       根本对不上，于是玻璃边缘再怎么掰也掰不到照片——看起来就只剩一层半透明膜。
-       直接用 LIVE.still（Image / ImageBitmap / canvas）才是屏幕上的那张图。 */
-    var src = null;
-    try { if (typeof LIVE !== 'undefined' && LIVE) src = LIVE.still || LIVE.fullSource || null; } catch (e) {}
-    if (!src) src = document.getElementById('gl');
+    var src = photoSrc();
     if (!src) return;
-    var sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
-    if (!sw || !sh) return;
-    var sc = Math.max(W / sw, H / sh);        // cover：宁可裁掉也要铺满
-    var dw = sw * sc, dh = sh * sc;
-    coverCtx.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    paintBed(src);
+    /* 直接采底层画布，1:1 无缩放：玻璃采到的像素 = 屏幕上那个位置真正的像素 */
+    coverCtx.drawImage(bed, 0, 0, W, H);
     coverDirty = true; window.__igCover = cover;
   }
 
@@ -353,8 +410,8 @@
   var TARGETS = [
     /* 只给顶栏和底部面板做玻璃。小控件（缩放条 / 对比 / toast）保持原来的实色：
        玻璃套在 30~40px 的小胶囊上，形状会被掰歪、还变成一块突兀的雾面塑料。 */
-    ['.topbar', 0, { blur: 8,  rim: 0.50, mist: 0.08, dim: 0.86, edge: 0.22, corner: 0.05 }],
-    ['.dock',   0, { blur: 26, rim: 0.30, mist: 0.06, dim: 0.40, edge: 0.10, corner: 0.02 }]
+    ['.topbar', 0, { blur: 14, rim: 0.50, mist: 0.06, dim: 0.78, edge: 0.26, corner: 0.05 }],
+    ['.dock',   0, { blur: 42, rim: 0.34, mist: 0.03, dim: 0.42, edge: 0.14, corner: 0.03 }]
   ];
 
   function build() {
