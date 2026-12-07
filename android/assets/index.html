@@ -5800,6 +5800,10 @@ html[data-cam="on"] #ipLayer,#app.crop-mode #ipLayer,#app.pf-on #ipLayer{display
   touch-action:none;user-select:none;-webkit-user-select:none;
   animation:ipIn .22s cubic-bezier(.22,.8,.3,1) both}
 @keyframes ipIn{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+/* 桌面画布宽，工具条铺满会显得像一条横幅；收窄到 460 并靠左 */
+@media(min-width:701px){
+  .ip-hud{right:auto;width:min(460px,calc(100% - 16px))}
+}
 .ip-hud .ip-row{display:flex;align-items:center;gap:5px;min-width:0;
   padding:7px 9px;white-space:nowrap}
 .ip-hud .ip-row + .ip-row{border-top:1px solid rgba(255,255,255,.075);
@@ -5877,6 +5881,10 @@ html[data-cam="on"] #ipLayer,#app.crop-mode #ipLayer,#app.pf-on #ipLayer{display
   /* 擦除笔：只擦遮罩、不动照片，做成主按钮左侧的小号次级按钮 */
   .ip-hud .ip-erasor{padding:0 8px;min-width:34px;font-size:12px;opacity:.8}
   .ip-hud .ip-erasor.on{opacity:1}
+  /* 消除卡里的返回入口：小、灰、不抢注意力，但不能没有 */
+  .heal-card .heal-back{margin-top:2px;padding:7px 0 2px;width:100%;background:none;
+    border:0;color:rgba(255,255,255,.52);font-size:11px;text-align:left;cursor:pointer}
+  .heal-card .heal-back:hover{color:rgba(255,255,255,.82)}
   /* 手指在画面上涂的时候工具条自动让位：
      注意不能用 class + opacity —— ipIn 动画带 both，会把 opacity 钉在 1，
      写在 CSS 里的 .ip-dim 完全不生效。所以由 IP.begin / end 直接改行内样式。 */
@@ -23278,6 +23286,15 @@ function buildHealCard(){
         : '<b>提示</b> · 把要去掉的东西整个涂住；只涂一半，模型会把它重画出来'));
   stEl.classList.add(okDone?'done':(n?'pending':'idle'));
   box.append(stEl);
+
+  /* 「像素效果」那块在消除模式下整块收起来了，这里必须留一条明确的退路，
+     否则用户想换别的效果时只能去点 HUD 或顶部的「退出模式」，等于藏起来了。 */
+  const back=document.createElement('button');
+  back.className='heal-back';
+  back.textContent='← 收起消除笔，回到其他效果';
+  back.onclick=()=>{ drawMode=null; render(); buildPanel(true);
+    toast('已退出消除笔'); };
+  box.append(back);
   return box;
 }
 function buildElements(p){
@@ -23331,6 +23348,9 @@ function buildElements(p){
     a.append(grid);
   }
 
+  /* 消除模式下「像素效果」整块（涂抹/点放切换、五宫格、效果强度、旧撤销按钮）
+     全部收起来：这些入口此刻只会把用户往下挤，还容易让人以为要换一种效果。 */
+  if(!healMode){
   const fxHead=document.createElement('div'); fxHead.className='fx-section-head';
   fxHead.innerHTML='<b>像素效果</b><small>'+(brushMode==='brush'?'在照片上涂抹':'点一下放一个可调圆形')+'</small>';
   a.append(fxHead);
@@ -23380,6 +23400,7 @@ function buildElements(p){
     }
     bstat.append(hint(`已涂 ${state.brushStrokes.length} 笔 · ${pts} 点`));
     a.append(bstat);
+  }
   }
   a.append(hint(brushMode==='brush'
     ? '选一种效果后，在照片上按住拖动即可涂抹；金色圈＝笔刷实际作用范围，跟着手指走（会随照片比例呈椭圆）。涂抹时整屏都可刷，不会被文字、贴纸或效果圈挡住，也不会误删它们；笔刷可反复叠加，导出时一并合成。'
@@ -31806,7 +31827,7 @@ const IP={
         '<button data-ip="clear" title="清空当前笔迹">✕</button>'+
         '<span class="ip-sp"></span>'+
         (isHeal?'':'<button data-ip="range"'+rangeCls+' title="显示/隐藏涂过的范围">◉<span class="ip-vtxt">范围</span></button>')+
-        '<button data-ip="trail"'+trailCls+' title="显示/隐藏笔刷痕迹">✎<span class="ip-vtxt">痕迹</span></button>'+
+        (isHeal?'':'<button data-ip="trail"'+trailCls+' title="显示/隐藏笔刷痕迹">✎<span class="ip-vtxt">痕迹</span></button>')+
         (isHeal?'':'<button data-ip="done" title="完成并退出涂抹">✓</button>')+
       '</div>';
   },
