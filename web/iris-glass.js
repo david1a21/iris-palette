@@ -124,16 +124,23 @@
     '  vec2 perp = vec2(-n.y, n.x);',
     '  float ripI = sin(d/(min(u_res.x,u_res.y))*25.0) * rimI;',
 
-    '  vec2 off = n * (edgeI*u_edge + rimI*u_rim*0.30 + baseI*hi*0.010)',
+    // 位移单位是屏幕 px：edge 越大，边缘背后画面被拽得越狠。
+    // 上一版只有 4px，等于什么都没做——这就是「只是换了个透明度」的来源。
+    '  vec2 off = n * (edgeI*u_edge + rimI*u_rim*0.30 + baseI*hi*0.012)',
     '           + n * (cornerI*u_corner)',
     '           + perp * (ripI*u_ripple);',
 
-    '  vec2 uv = (u_rect.xy + c*u_rect.zw + off) / u_vp;',
+    // 真正的折射还得有「透镜」：边缘把整块背后的画面往中心吸，
+    // 内容在边上被压成一道细条，眼睛才认得出是玻璃而不是半透明色块。
+    '  vec2 uv0 = (u_rect.xy + c*u_rect.zw) / u_vp;',
+    '  vec2 ctr = (u_rect.xy + u_rect.zw*0.5) / u_vp;',
+    '  float lensK = 1.0 - edgeI*0.30;',
+    '  vec2 uv = ctr + (uv0 - ctr)*lensK + off/u_vp;',
 
     // 9×9 高斯（上游 13×13，手机上砍一点核，观感差别很小）
     '  vec4 bc = vec4(0.0);',
     '  float tw = 0.0;',
-    '  float sig = max(u_blur, 0.6);',
+    '  float sig = max(u_blur*(1.0 - 0.78*edgeI), 0.7);',
     '  vec2 texel = 1.0/u_vp * sig * 0.5;',
     '  for(int i=-4;i<=4;i++){',
     '    for(int j=-4;j<=4;j++){',
@@ -146,20 +153,34 @@
     '  }',
     '  bc /= tw;',
 
-    '  vec3 base = bc.rgb;',
+    // 色散：边缘 R/B 各向反向掰一点，玻璃边缘才会出现那条细细的彩边。
+    '  float disp = edgeI*1.4;',
+    '  vec2 dv = n*disp/u_vp;',
+    '  vec3 rb = bc.rgb;',
+    '  rb.r = texture2D(u_image, uv + dv).r;',
+    '  rb.b = texture2D(u_image, uv - dv).b;',
+    '  rb = mix(bc.rgb, rb, smoothstep(0.35,0.95,edgeI)*0.85);',
+
+    '  vec3 base = rb;',
     '  base = mix(base, gradientAt(c), u_tint*0.30);',          // 厚度色
     '  base = mix(base, vec3(0.055,0.065,0.09), u_tint);',      // 压暗，白字才站得住
     '  base *= u_light;',
     '  base *= 0.90 + 0.22*(1.0 - c.y);',                       // 上亮下暗
-    '  base += vec3(1.0) * rimI * 0.16 * u_rim;',
+    '  base += vec3(1.0) * rimI * 0.22 * u_rim;',
+    '  base += vec3(1.0) * pow(edgeI, 3.0) * 0.30 * u_rim;',                          // 紧边一圈亮弧
+    '  base += vec3(1.0) * smoothstep(8.0,1.0,d) * smoothstep(0.0,1.5,d) * 0.05;', // 外侧柔光
+    '  base *= 1.0 - smoothstep(2.0,0.0,d) * 0.28;',                                 // 贴边一道暗线
     '  base += vec3(1.0) * smoothstep(2.0,0.0,d) * 0.10;',      // 1px 内描边
+    '  float streak = smoothstep(0.30,0.0,abs(c.y - 0.20)) * 0.10 * u_rim;',   // 顶部横光
+    '  float diag = smoothstep(0.10,0.0,abs((c.x*0.55 + c.y*0.45) - 0.22)) * 0.05 * u_rim;', // 斜向反光
+    '  base += vec3(1.0) * (streak + diag);',
 
     '  float mask = 1.0 - smoothstep(-1.0, 0.6, sd);',
     '  gl_FragColor = vec4(base, mask);',
     '}'
   ].join('\n');
 
-  var PARAMS = { blur: 8, edge: 5.5, rim: 0.55, tint: 0.40, light: 1.10, corner: 5, ripple: 1.6, dpr: 1.5 };
+  var PARAMS = { blur: 5, edge: 0.34, rim: 0.55, tint: 0.22, light: 1.10, corner: 0.09, ripple: 0.022, dpr: 1.5 };
   window.__irisGlassFxParams = PARAMS;
 
   /* 采样源：照片按 cover 铺满视口。GL 画布开了 preserveDrawingBuffer，
@@ -172,13 +193,20 @@
     var W = Math.round(window.innerWidth), H = Math.round(window.innerHeight);
     if (cover.width !== W || cover.height !== H) { cover.width = W; cover.height = H; }
     coverCtx.clearRect(0, 0, W, H);
-    var src = document.getElementById('gl');
-    if (!src || !src.width) return;
-    var sw = src.width, sh = src.height;
+    /* 采样源必须是「当前照片本身」。之前从 #gl 拷帧是个彻底的错误：
+       #gl 的 drawing buffer 取回来是另一幅画面（抽象示意），跟屏幕上那张照片
+       根本对不上，于是玻璃边缘再怎么掰也掰不到照片——看起来就只剩一层半透明膜。
+       直接用 LIVE.still（Image / ImageBitmap / canvas）才是屏幕上的那张图。 */
+    var src = null;
+    try { if (typeof LIVE !== 'undefined' && LIVE) src = LIVE.still || LIVE.fullSource || null; } catch (e) {}
+    if (!src) src = document.getElementById('gl');
+    if (!src) return;
+    var sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
+    if (!sw || !sh) return;
     var sc = Math.max(W / sw, H / sh);        // cover：宁可裁掉也要铺满
     var dw = sw * sc, dh = sh * sc;
     coverCtx.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh);
-    coverDirty = true;
+    coverDirty = true; window.__igCover = cover;
   }
 
   var surfaces = [];
@@ -292,12 +320,12 @@
     gl.uniform4f(this.u.rect, r.x, r.y, r.w, r.h);
     var P = this.p;
     gl.uniform1f(this.u.blur, P.blur);
-    gl.uniform1f(this.u.edge, P.edge * (r.h / 60));   // edge 归一化到「60px 高」的基准，控件越小折射越轻
+    gl.uniform1f(this.u.edge, P.edge * Math.min(r.w, r.h));   // 折射幅度按自身短边算，控件大小不同也不会失衡
     gl.uniform1f(this.u.rim, P.rim);
     gl.uniform1f(this.u.tint, P.tint);
     gl.uniform1f(this.u.light, P.light);
-    gl.uniform1f(this.u.corner, P.corner * (r.h / 60));
-    gl.uniform1f(this.u.ripple, P.ripple * (r.h / 60));
+    gl.uniform1f(this.u.corner, P.corner * Math.min(r.w, r.h));
+    gl.uniform1f(this.u.ripple, P.ripple * Math.min(r.w, r.h));
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -318,12 +346,12 @@
   }
 
   var TARGETS = [
-    ['.topbar',  0,  { tint: 0.30, blur: 9,  rim: 0.66, light: 1.06 }],
-    ['.dock',    0,  { tint: 0.68, blur: 15, rim: 0.34, light: 0.94 }],
-    ['.zoomctl', 0,  { tint: 0.56, blur: 9,  rim: 0.44 }],
-    ['.ip-hud',  0,  { tint: 0.52, blur: 9,  rim: 0.42 }],
-    ['.cmp',     0,  { tint: 0.52, blur: 8,  rim: 0.34 }],
-    ['.toast',   0,  { tint: 0.62, blur: 8,  rim: 0.36 }]
+    ['.topbar',  0,  { tint: 0.30, blur: 6,  rim: 0.70, light: 1.08, edge: 0.55, corner: 0.14 }],
+    ['.dock',    0,  { tint: 0.56, blur: 18, rim: 0.30, light: 0.98, edge: 0.14, corner: 0.02 }],
+    ['.zoomctl', 0,  { tint: 0.26, blur: 5,  rim: 0.48, edge: 0.55, corner: 0.12 }],
+    ['.ip-hud',  0,  { tint: 0.26, blur: 5,  rim: 0.46, edge: 0.36, corner: 0.09 }],
+    ['.cmp',     0,  { tint: 0.24, blur: 5,  rim: 0.40, edge: 0.55, corner: 0.12 }],
+    ['.toast',   0,  { tint: 0.34, blur: 6,  rim: 0.40, edge: 0.32, corner: 0.07 }]
   ];
 
   function build() {
