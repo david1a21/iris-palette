@@ -30,7 +30,8 @@
     'uniform float u_rim;',       // rim 高光
     'uniform float u_tint;',      // 压暗染色
     'uniform float u_light;',     // 整体提亮
-    'uniform float u_mist;',      // 白雾：磨砂感
+    'uniform float u_mist;',
+    'uniform float u_grad;',      // 白雾：磨砂感
     'uniform float u_dim;',       // 整体压暗
     'uniform float u_corner;',    // 四角额外折射（px）
     'uniform float u_ripple;',    // 边缘细波纹（px）
@@ -164,17 +165,21 @@
     '  rb = mix(bc.rgb, rb, smoothstep(0.35,0.95,edgeI)*0.85);',
 
     '  vec3 base = rb;',
-    '  base = mix(base, gradientAt(c), 0.10);',                 // 厚度色
+    '  float lum = dot(base, vec3(0.299,0.587,0.114));',
+    '  base = mix(vec3(lum), base, 0.55);',                     // 去饱和：真玻璃不带着照片的色偏
+    '  base = mix(vec3(0.085,0.087,0.095), base, u_tint);',     // 统一深玻璃底色，只留一点照片的明暗呼吸
     '  base = mix(base, vec3(1.0), u_mist);',                   // 白雾：像磨砂玻璃，不往冷色里跑
     '  base *= u_dim;',                                         // 面板要压暗，白字才站得住
     '  base *= u_light;',
     '  base *= 0.90 + 0.22*(1.0 - c.y);',                       // 上亮下暗
-    '  base += vec3(1.0) * pow(rimI, 2.0) * 0.10 * u_rim;',   // 内圈极淡的光
-    '  base += vec3(1.0) * smoothstep(1.6,0.0,d) * 0.16;',     // 1px 白描边
-    '  base *= 1.0 - smoothstep(2.4,0.0,d) * 0.14;',           // 贴边一道很淡的暗线，只要「有厚度」
-    '  float streak = smoothstep(0.30,0.0,abs(c.y - 0.20)) * 0.10 * u_rim;',   // 顶部横光
+    '  base += vec3(1.0) * pow(rimI, 2.0) * 0.20 * u_rim;',   // 内圈极淡的光
+    '  base += vec3(1.0) * smoothstep(1.8,0.0,d) * (0.05 + 0.15*(1.0-c.y));',   // 顶边高光强、底边弱：光是从上面来的
+    '  base *= 1.0 - smoothstep(2.6,0.0,d) * (0.08 + 0.10*c.y);',   // 底边暗线重一点，玻璃才「有厚度」
+    '  float streak = smoothstep(0.12,0.0,abs(c.y - 0.03)) * 0.18 * u_rim;',   // 顶部横光
     '  float diag = smoothstep(0.10,0.0,abs((c.x*0.55 + c.y*0.45) - 0.22)) * 0.05 * u_rim;', // 斜向反光
     '  base += vec3(1.0) * (streak + diag);',
+    '  float gb = smoothstep(0.14,0.86,c.y) * u_grad;',
+    '  base = mix(base, vec3(0.168,0.171,0.178), gb);',
 
     '  float mask = 1.0 - smoothstep(-1.0, 0.6, sd);',
     '  gl_FragColor = vec4(base, mask);',
@@ -326,6 +331,7 @@
       edge: gl.getUniformLocation(pr, 'u_edge'),
       rim: gl.getUniformLocation(pr, 'u_rim'),
       tint: gl.getUniformLocation(pr, 'u_tint'),
+      grad: gl.getUniformLocation(pr, 'u_grad'),
       light: gl.getUniformLocation(pr, 'u_light'),
       corner: gl.getUniformLocation(pr, 'u_corner'),
       mist: gl.getUniformLocation(pr, 'u_mist'),
@@ -388,6 +394,7 @@
     gl.uniform1f(this.u.mist, P.mist === undefined ? 0.15 : P.mist);
     gl.uniform1f(this.u.dim, P.dim === undefined ? 1.0 : P.dim);
     gl.uniform1f(this.u.ripple, P.ripple * Math.min(r.w, r.h));
+    gl.uniform1f(this.u.grad, P.grad === undefined ? 0.0 : P.grad);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -408,10 +415,8 @@
   }
 
   var TARGETS = [
-    /* 只给顶栏和底部面板做玻璃。小控件（缩放条 / 对比 / toast）保持原来的实色：
-       玻璃套在 30~40px 的小胶囊上，形状会被掰歪、还变成一块突兀的雾面塑料。 */
-    ['.topbar', 0, { blur: 14, rim: 0.50, mist: 0.06, dim: 0.78, edge: 0.26, corner: 0.05 }],
-    ['.dock',   0, { blur: 42, rim: 0.34, mist: 0.03, dim: 0.42, edge: 0.14, corner: 0.03 }]
+    ['.topbar', 0, { blur: 15, rim: 0.42, mist: 0.04, tint: 0.45, dim: 0.68, light: 1.00, edge: 0.26, corner: 0.05, grad: 0.00 }],
+    ['.dock',   0, { blur: 26, rim: 0.32, mist: 0.04, tint: 0.45, dim: 0.80, light: 1.00, edge: 0.16, corner: 0.03, grad: 0.30 }]
   ];
 
   function build() {
