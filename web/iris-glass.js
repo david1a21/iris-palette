@@ -166,9 +166,9 @@
 
     '  vec3 base = rb;',
     '  float lum = dot(base, vec3(0.299,0.587,0.114));',
-    '  base = mix(vec3(lum), base, 0.92);',                     // 去饱和：真玻璃不带着照片的色偏
-    '  base = mix(vec3(0.075,0.077,0.085), base, u_tint);',     // 统一深玻璃底色，只留一点照片的明暗呼吸
-    '  base = mix(base, vec3(1.0), u_mist);',                   // 白雾：像磨砂玻璃，不往冷色里跑
+    '  base = mix(vec3(lum), base, 0.42);',                     // 只留 42% 色相，其余拉成中性
+    '  base *= (0.185 / max(lum, 0.03));',                     // 亮度钉死在同一条线上：上下栏再也不会一暖一冷
+    '  base = mix(base, vec3(1.0), u_mist);',                   // 白雾
     '  base *= u_dim;',                                         // 面板要压暗，白字才站得住
     '  base *= u_light;',
     '  base *= 0.90 + 0.22*(1.0 - c.y);',                       // 上亮下暗
@@ -415,8 +415,8 @@
   }
 
   var TARGETS = [
-    ['.topbar', 0, { blur: 18, rim: 0.40, mist: 0.03, tint: 0.50, dim: 0.84, light: 1.00, edge: 0.50, corner: 0.07, grad: 0.00 }],
-    ['.dock',   0, { blur: 34, rim: 0.32, mist: 0.03, tint: 0.45, dim: 0.95, light: 1.00, edge: 0.34, corner: 0.05, grad: 0.12 }]
+    ['.topbar', 0, { blur: 18, rim: 0.40, mist: 0.02, tint: 0.42, dim: 1.00, light: 1.00, edge: 0.50, corner: 0.07, grad: 0.00 }],
+    ['.dock',   0, { blur: 34, rim: 0.32, mist: 0.02, tint: 0.26, dim: 1.00, light: 1.00, edge: 0.34, corner: 0.05, grad: 0.00 }]
   ];
 
   function build() {
