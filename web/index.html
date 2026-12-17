@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.4">
+<meta name="iris-version" content="2.2.5">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -15026,64 +15026,100 @@ const HEAL_AI={sess:null,ort:null,pending:null,canvas:null,busy:false,lastMs:0};
 function healAIInit(){
   if(HEAL_AI.sess) return Promise.resolve(HEAL_AI.sess);
   if(HEAL_AI.pending) return HEAL_AI.pending;
-  const ORT_LOCAL='./ort/';
-  const ORT_REMOTE='https://raw.githubusercontent.com/david1a21/iris-palette/main/web/ort/';
-  const MODEL_LOCAL='./models/migan.onnx';
-  const MODEL_REMOTE='https://raw.githubusercontent.com/david1a21/iris-palette/main/web/models/migan.onnx';
-  const p=(async()=>{
-    let ort=null, ortBase=ORT_LOCAL;
-    try{ ort=await import(ORT_LOCAL+'ort.min.mjs'); }
-    catch(e1){
-      /* 热更新后的页面不在安装包目录，./ort/ 会 404；
-         远程 raw 对 .mjs 返回 text/plain，浏览器拒绝当模块加载 ——
-         所以用 fetch 取源码再包成 Blob URL 动态 import，绕过 MIME 限制。 */
-      ortBase=ORT_REMOTE;
-      let code='';
+  const RAW='https://raw.githubusercontent.com/david1a21/iris-palette/main/web/';
+  const PAGES='https://irisplus.pages.dev/';
+  const JSD='https://fastly.jsdelivr.net/gh/david1a21/iris-palette@main/web/';
+  const MODEL_KEY='iris-migan-v1';
+  const loadOrt=async()=>{
+    const list=[
+      {base:'./ort/',direct:true},
+      {base:RAW+'ort/'},
+      {base:PAGES+'ort/'},
+      {base:JSD+'ort/'}
+    ];
+    let lastErr=null;
+    for(const it of list){
       try{
-        const r=await fetch(ORT_REMOTE+'ort.min.mjs');
-        if(r.ok) code=await r.text();
-      }catch(e){}
-      if(code.length<100000){
-        const r2=await fetch('https://cdn.jsdelivr.net/gh/david1a21/iris-palette@main/web/ort/ort.min.mjs');
-        if(!r2.ok) throw new Error('ort 运行时下载失败 HTTP '+r2.status);
-        code=await r2.text();
-      }
-      if(code.length<100000) throw new Error('ort 运行时不完整');
-      const bu=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
-      ort=await import(bu);
+        let ort=null;
+        if(it.direct){ ort=await import('./ort/ort.min.mjs'); }
+        else{
+          const r=await fetch(it.base+'ort.min.mjs');
+          if(!r.ok) throw new Error('HTTP '+r.status);
+          const code=await r.text();
+          if(code.length<100000) throw new Error('ort 运行时不完整');
+          const bu=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+          ort=await import(bu);
+        }
+        try{ ort.env.wasm.wasmPaths=it.base; }catch(e){}
+        try{ ort.env.wasm.numThreads=1; }catch(e){}
+        /* 预取 wasm 字节，绕开 streaming 编译对 MIME 的要求；取不到就让 ORT 自己拉 */
+        try{
+          const wr=await fetch(it.base+'ort-wasm-simd-threaded.wasm');
+          if(wr.ok){
+            const wb=new Uint8Array(await wr.arrayBuffer());
+            if(wb.length>1000000){ ort.env.wasm.wasmBinary=wb; return ort; }
+          }
+        }catch(e){}
+        return ort;
+      }catch(e){ lastErr=e; }
     }
-    try{ ort.env.wasm.wasmPaths=ortBase; }catch(e){}
-    try{ ort.env.wasm.numThreads=1; }catch(e){}
-    /* 远程 wasm 预先抓成字节交给 ORT，避免 streaming 编译因 MIME 类型被拒 */
-    if(ortBase===ORT_REMOTE){
-      try{
-        const wr=await fetch(ORT_REMOTE+'ort-wasm-simd-threaded.wasm');
-        if(wr.ok){ ort.env.wasm.wasmBinary=new Uint8Array(await wr.arrayBuffer()); }
-      }catch(e){}
-    }
-    let buf=null;
+    throw lastErr||new Error('ort 运行时不可用');
+  };
+  const loadModel=async()=>{
+    /* ① 本机 Cache Storage */
     try{
-      const r=await fetch(MODEL_LOCAL);
-      if(r.ok){ const b=await r.arrayBuffer(); if(b.byteLength>1000000) buf=b; }
+      if(typeof caches!=='undefined'){
+        const c=await caches.open('iris-models');
+        for(const k of [MODEL_KEY,RAW+'models/migan.onnx']){
+          const hit=await c.match(k);
+          if(hit&&hit.ok){ const b=new Uint8Array(await hit.arrayBuffer()); if(b.length>1000000) return b; }
+        }
+      }
     }catch(e){}
-    if(!buf){
+    /* ② 页面同目录（安装包 / 站点自带） */
+    try{
+      const r=await fetch('./models/migan.onnx');
+      if(r.ok){ const b=new Uint8Array(await r.arrayBuffer()); if(b.length>1000000) return b; }
+    }catch(e){}
+    /* ③ 远程源：GitHub raw（国内常不稳）→ Cloudflare Pages 分片 → fastly jsDelivr */
+    const singles=[RAW+'models/migan.onnx','https://github.com/david1a21/iris-palette/raw/main/web/models/migan.onnx'];
+    for(const u of singles){
       try{
-        if(typeof caches!=='undefined'){
-          const c=await caches.open('iris-models'); const hit=await c.match(MODEL_REMOTE);
-          if(hit&&hit.ok){ const b=await hit.arrayBuffer(); if(b.byteLength>1000000) buf=b; }
+        const r=await fetch(u);
+        if(!r.ok) continue;
+        const copy=r.clone();
+        const b=new Uint8Array(await r.arrayBuffer());
+        if(b.length>1000000){
+          try{ if(typeof caches!=='undefined'){ const c=await caches.open('iris-models'); await c.put(MODEL_KEY,new Response(copy,{headers:{'Content-Type':'application/octet-stream'}})); } }catch(e){}
+          return b;
         }
       }catch(e){}
-      if(!buf){
-        const r=await fetch(MODEL_REMOTE);
-        if(!r.ok) throw new Error('模型下载失败 HTTP '+r.status);
-        const copy=r.clone();
-        const b=await r.arrayBuffer();
-        if(b.byteLength<1000000) throw new Error('模型文件不完整');
-        buf=b;
-        try{ if(typeof caches!=='undefined'){ const c=await caches.open('iris-models'); await c.put(MODEL_REMOTE,copy); } }catch(e){}
-      }
     }
-    HEAL_AI.sess=await ort.InferenceSession.create(new Uint8Array(buf),{executionProviders:['wasm']});
+    /* ④ Pages 静态分片（每个 <10MB，国内访问更稳） */
+    try{
+      const parts=[];
+      for(let i=0;i<8;i++){
+        const r=await fetch(PAGES+'models/migan.part'+i);
+        if(r.status===404) break;
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        parts.push(new Uint8Array(await r.arrayBuffer()));
+      }
+      if(parts.length){
+        const total=parts.reduce((n,a)=>n+a.length,0);
+        if(total>1000000){
+          const out=new Uint8Array(total); let off=0;
+          parts.forEach(a=>{ out.set(a,off); off+=a.length; });
+          try{ if(typeof caches!=='undefined'){ const c=await caches.open('iris-models'); await c.put(MODEL_KEY,new Response(out,{headers:{'Content-Type':'application/octet-stream'}})); } }catch(e){}
+          return out;
+        }
+      }
+    }catch(e){}
+    throw new Error('消除模型下载失败，请检查网络后重试');
+  };
+  const p=(async()=>{
+    const ort=await loadOrt();
+    const buf=await loadModel();
+    HEAL_AI.sess=await ort.InferenceSession.create(buf,{executionProviders:['wasm']});
     HEAL_AI.ort=ort;
     return HEAL_AI.sess;
   })();
@@ -21921,7 +21957,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.4';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.5';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */

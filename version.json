@@ -1,5 +1,5 @@
 {
-  "version": "2.2.4",
+  "version": "2.2.5",
   "build": "2026-12-17",
-  "note": "2.2.4：修复自动恢复询问卡透明不可读；MI-GAN 的 ort 运行时改走 raw + Blob import，wasm 预取字节"
+  "note": "2.2.5：消除引擎多路加载（本地→raw→Cloudflare Pages→fastly jsDelivr），模型与 ort 运行时同时托管到 Pages（模型分片+CORS）"
 }
