@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.10">
+<meta name="iris-version" content="2.2.11">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -954,6 +954,7 @@ body{letter-spacing:.15px}
   cursor:pointer;color:var(--txt);transition:transform .2s,border-color .2s}
 .import-card:hover{transform:translate(-50%,-52%);border-color:rgba(var(--accent-rgb),.5)}
 .import-card.hidden{display:none}
+#app .import-card.hidden{display:none!important}
 .ic-close{position:absolute;right:10px;top:9px;width:24px;height:24px;border-radius:8px;
   color:var(--sub);font-size:15px;line-height:24px}
 .ic-close:hover{background:var(--w1);color:var(--txt)}
@@ -1462,8 +1463,8 @@ html[data-motion="off"] .pf-caret{transition:none}
   .pad-tone-tag{bottom:6px;font-size:8px;padding:2px 6px}
 
   /* 对比并入缩放条：画布底部只剩一条控制条 */
-  .cmp.in-zoom{position:static;right:auto;bottom:auto;flex:0 0 34px;
-    width:34px;height:34px;min-width:34px;min-height:34px;padding:0;
+  .cmp.in-zoom{position:static;right:auto;bottom:auto;flex:0 0 26px;
+    width:26px;height:26px;min-width:26px;min-height:26px;padding:0;
     border-radius:50%;display:grid;place-items:center;line-height:1;
     text-align:center;font-size:10.5px;white-space:nowrap;overflow:hidden}
   .zoomctl{max-width:calc(100% - 16px)}
@@ -2636,7 +2637,7 @@ html[data-ui="nova"] .cmp{padding:10px 18px!important}
 /* 手机端并入缩放条的圆形「对比」按钮必须保持正圆，否则 10px 上下 padding
    会把两个字挤出 24px 高的框，看起来就是文字偏移、不在圆内。 */
 html[data-ui="nova"] .cmp.in-zoom{
-  width:34px;height:34px;min-width:34px;min-height:34px;flex:0 0 34px;
+  width:26px;height:26px;min-width:26px;min-height:26px;flex:0 0 26px;
   padding:0!important;border-radius:50%!important;
   display:grid;place-items:center;line-height:1;font-size:10.5px;
   white-space:nowrap;overflow:hidden}
@@ -8152,13 +8153,13 @@ html,body{background:var(--bg)!important;-webkit-font-smoothing:antialiased;-moz
   #app .cmp{right:10px!important;bottom:10px!important;padding:9px 15px!important;font-size:12.5px!important}
   #app .cmp.in-zoom{
     position:static!important;right:auto!important;bottom:auto!important;
-    flex:0 0 34px!important;width:34px!important;height:34px!important;
-    min-width:34px!important;min-height:34px!important;padding:0!important;margin:0 0 0 2px!important;
+    flex:0 0 26px!important;width:26px!important;height:26px!important;
+    min-width:26px!important;min-height:26px!important;padding:0!important;margin:0 0 0 2px!important;
     border-radius:50%!important;display:grid!important;place-items:center!important;
     font-size:0!important;background:rgba(255,255,255,.09)!important;box-shadow:none!important;
     -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
   }
-  #app .cmp.in-zoom::before{content:"◐";font-size:17px!important;color:#fff!important;line-height:1!important}
+  #app .cmp.in-zoom::before{content:"◐";font-size:13px!important;color:#fff!important;line-height:1!important}
   #app .cmp.in-zoom.on{background:var(--accent)!important}
 
   /* 手机端标题略收 */
@@ -8813,13 +8814,13 @@ html,body{background:var(--bg)!important;-webkit-font-smoothing:antialiased;-moz
   #app .cmp{right:10px!important;bottom:10px!important;padding:9px 15px!important;font-size:12.5px!important}
   #app .cmp.in-zoom{
     position:static!important;right:auto!important;bottom:auto!important;
-    flex:0 0 34px!important;width:34px!important;height:34px!important;
-    min-width:34px!important;min-height:34px!important;padding:0!important;margin:0 0 0 2px!important;
+    flex:0 0 26px!important;width:26px!important;height:26px!important;
+    min-width:26px!important;min-height:26px!important;padding:0!important;margin:0 0 0 2px!important;
     border-radius:50%!important;display:grid!important;place-items:center!important;
     font-size:0!important;background:rgba(255,255,255,.09)!important;box-shadow:none!important;
     -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
   }
-  #app .cmp.in-zoom::before{content:"◐";font-size:17px!important;color:#fff!important;line-height:1!important}
+  #app .cmp.in-zoom::before{content:"◐";font-size:13px!important;color:#fff!important;line-height:1!important}
   #app .cmp.in-zoom.on{background:var(--accent)!important}
 
   /* 手机端标题略收 */
@@ -21994,7 +21995,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.10';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.11';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
