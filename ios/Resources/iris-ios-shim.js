@@ -6,6 +6,9 @@
 (function () {
   if (window.__irisIOSBridge) return;
   window.__irisIOSBridge = true;
+  /* build 67+：页面热更新横幅点“立即更新”时，可交给原生下载到 current/ 再走本地 http 切换，
+     保持 origin 不变（Cache Storage / 模型缓存不丢） */
+  window.__irisNativeHotUpdate = true;
 
   var H = (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iris) || null;
   if (!H) return;

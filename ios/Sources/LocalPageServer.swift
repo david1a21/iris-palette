@@ -102,50 +102,120 @@ final class LocalPageServer {
         }
     }
 
+    /// 持久缓存目录：模型 migan.onnx、ort 运行时都存这里，与热更新页面目录解耦。
+    /// 页面通过 POST /__iris_cache/<rel> 写入，GET /<rel> 时优先命中这里。
+    private func cacheDir() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        let dir = base.appendingPathComponent("IrisModels", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
     private func serve(_ client: Int32) {
         defer { close(client) }
 
-        var chunk = [UInt8](repeating: 0, count: 2048)
-        var head = [UInt8]()
-        while head.count < 8192 {
-            let n = chunk.withUnsafeMutableBytes { raw -> Int in
+        var buf = [UInt8](repeating: 0, count: 65536)
+        var data = Data()
+        var headerEnd = -1
+        let marker = Data("\r\n\r\n".utf8)
+        while headerEnd < 0 && data.count < 65536 {
+            let n = buf.withUnsafeMutableBytes { raw -> Int in
                 Darwin.read(client, raw.baseAddress, raw.count)
             }
             if n <= 0 { break }
-            head.append(contentsOf: chunk[0..<n])
-            if head.contains(0x0A) { break }
+            data.append(contentsOf: buf[0..<n])
+            if let r = data.range(of: marker) { headerEnd = r.upperBound }
         }
-        guard !head.isEmpty else { return }
+        guard headerEnd >= 0 else { return }
 
-        let full = String(decoding: head, as: UTF8.self)
-        let requestLine = full.components(separatedBy: "\r\n").first ?? full
-        let parts = requestLine.split(separator: " ")
+        let headData = data.subdata(in: 0..<(headerEnd - 4))
+        let head = String(decoding: headData, as: UTF8.self)
+        let lines = head.components(separatedBy: "\r\n")
+        let parts = (lines.first ?? "").split(separator: " ")
+        let method = parts.count > 0 ? String(parts[0]) : "GET"
         let path = parts.count > 1 ? String(parts[1]) : "/"
-        // 除了 index.html，还要把 models/、ort/ 这类子路径一并提供出去，
-        // 否则页面里的 fetch('./models/migan.onnx') 会拿到 404。
+        var contentLength = 0
+        for line in lines.dropFirst() {
+            let kv = line.split(separator: ":", maxSplits: 1)
+            if kv.count == 2 && kv[0].lowercased() == "content-length" {
+                contentLength = Int(kv[1].trimmingCharacters(in: .whitespaces)) ?? 0
+            }
+        }
+        var body = Data(data.subdata(in: headerEnd..<data.count))
+        // 大文件（模型 27MB）分块读满 Content-Length
+        while body.count < contentLength {
+            let want = min(buf.count, contentLength - body.count)
+            let n = buf.withUnsafeMutableBytes { raw -> Int in
+                Darwin.read(client, raw.baseAddress, want)
+            }
+            if n <= 0 { break }
+            body.append(contentsOf: buf[0..<n])
+        }
+
+        if method == "OPTIONS" {
+            respond(client, status: "204 No Content", type: "text/plain; charset=utf-8", body: Data(), cors: true)
+            return
+        }
+
         let rawPath = path.split(separator: "?").first.map(String.init) ?? path
         let rel = rawPath == "/" ? "index.html" : String(rawPath.dropFirst())
+
+        // 写入持久缓存（模型 / ort）
+        if method == "POST" && rel.hasPrefix("__iris_cache/") {
+            let targetRel = String(rel.dropFirst("__iris_cache/".count))
+            let clean = targetRel.replacingOccurrences(of: "..", with: "")
+            let dir = cacheDir()
+            let fileURL = dir.appendingPathComponent(clean)
+            let parent = fileURL.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            do {
+                try body.write(to: fileURL, options: .atomic)
+                NSLog("[iris-cache] saved %@ (%d bytes)", clean, body.count)
+                respond(client, status: "200 OK", type: "text/plain; charset=utf-8", body: Data("ok".utf8), cors: true)
+            } catch {
+                respond(client, status: "500 Error", type: "text/plain; charset=utf-8", body: Data("save failed".utf8), cors: true)
+            }
+            return
+        }
+        guard method == "GET" || method == "HEAD" else {
+            respond(client, status: "405 Method Not Allowed", type: "text/plain; charset=utf-8", body: Data(), cors: true)
+            return
+        }
+
         guard let page = pageURL else {
             respond(client, status: "404 Not Found", type: "text/plain; charset=utf-8",
                     body: Data("not found".utf8))
             return
         }
         let baseDir = page.deletingLastPathComponent().standardizedFileURL
-        let fileURL = baseDir.appendingPathComponent(rel).standardizedFileURL
-        guard fileURL.path.hasPrefix(baseDir.path),
-              let data = try? Data(contentsOf: fileURL) else {
-            respond(client, status: "404 Not Found", type: "text/plain; charset=utf-8",
-                    body: Data("not found".utf8))
+        // 资源优先读持久缓存（模型 / ort），页面本身永远用当前生效的 index.html
+        var candidates: [URL] = []
+        if rel != "index.html" && rel != "hot-update.json" {
+            candidates.append(cacheDir().appendingPathComponent(rel).standardizedFileURL)
+        }
+        candidates.append(baseDir.appendingPathComponent(rel).standardizedFileURL)
+        let cacheRoot = cacheDir().standardizedFileURL.path
+        for fileURL in candidates {
+            let okScope = fileURL.path.hasPrefix(cacheRoot) || fileURL.path.hasPrefix(baseDir.path)
+            guard okScope, let fileData = try? Data(contentsOf: fileURL) else { continue }
+            respond(client, status: "200 OK", type: Self.mimeType(for: rel), body: fileData, cors: true)
             return
         }
-        respond(client, status: "200 OK", type: Self.mimeType(for: rel), body: data)
+        respond(client, status: "404 Not Found", type: "text/plain; charset=utf-8",
+                body: Data("not found".utf8))
     }
 
-    private func respond(_ client: Int32, status: String, type: String, body: Data) {
+    private func respond(_ client: Int32, status: String, type: String, body: Data, cors: Bool = false) {
         var header = "HTTP/1.1 \(status)\r\n"
         header += "Content-Type: \(type)\r\n"
         header += "Content-Length: \(body.count)\r\n"
         header += "Cache-Control: no-store\r\n"
+        if cors {
+            header += "Access-Control-Allow-Origin: *\r\n"
+            header += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+            header += "Access-Control-Allow-Headers: Content-Type\r\n"
+        }
         header += "Connection: close\r\n\r\n"
 
         var out = Data(header.utf8)

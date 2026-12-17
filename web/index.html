@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.11">
+<meta name="iris-version" content="2.2.12">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -8166,7 +8166,7 @@ html,body{background:var(--bg)!important;-webkit-font-smoothing:antialiased;-moz
   #app .panel-head h2{font-size:24px!important}
   #app .panel{padding:8px 14px 28px!important}
   #app .tools{margin:6px 10px 6px!important}
-  #app #hist{right:12px!important;top:64px!important;width:104px!important;height:44px!important}
+  #app #hist{right:12px!important;top:8px!important;width:104px!important;height:44px!important}
 
   /* toast 手机端别太大 */
   .toast{font-size:12.5px!important;padding:10px 16px!important;max-width:88vw!important;white-space:normal!important;text-align:center!important}
@@ -8827,7 +8827,7 @@ html,body{background:var(--bg)!important;-webkit-font-smoothing:antialiased;-moz
   #app .panel-head h2{font-size:24px!important}
   #app .panel{padding:8px 14px 28px!important}
   #app .tools{margin:6px 10px 6px!important}
-  #app #hist{right:12px!important;top:64px!important;width:104px!important;height:44px!important}
+  #app #hist{right:12px!important;top:8px!important;width:104px!important;height:44px!important}
 
   /* toast 手机端别太大 */
   .toast{font-size:12.5px!important;padding:10px 16px!important;max-width:88vw!important;white-space:normal!important;text-align:center!important}
@@ -9101,6 +9101,27 @@ body>.as-card .as-link{color:#9a9aa3!important;font-size:11.5px!important;margin
 .upd-banner .ub-go:active{transform:scale(.94)}
 .upd-banner .ub-x{flex:0 0 auto;width:26px;height:26px;border-radius:50%;border:0;background:rgba(255,255,255,.07);
   color:#9a9aa3;font-size:15px;line-height:1;cursor:pointer}
+
+/* v2.2.12 · 消除进度条（模型下载 / 引擎加载 / 推理计算） */
+.heal-prog{margin:10px 0 0;padding:0 2px}
+.heal-prog .hp-h{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;line-height:1.4;color:var(--sub);margin-bottom:6px}
+.heal-prog .hp-h span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.heal-prog .hp-h b{color:var(--txt);font-weight:600;font-variant-numeric:tabular-nums;font-size:11px;flex:0 0 auto}
+.heal-prog .hp-track{height:4px;border-radius:999px;background:rgba(255,255,255,.09);overflow:hidden}
+.heal-prog .hp-fill{display:block;height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,var(--accent),#9cc7ff);transition:width .28s ease;box-shadow:0 0 10px rgba(var(--accent-rgb),.45)}
+.heal-prog.indet .hp-fill{width:36%!important;transition:none;animation:hpSlide 1.15s ease-in-out infinite}
+@keyframes hpSlide{0%{transform:translateX(-110%)}100%{transform:translateX(310%)}}
+
+/* v2.2.12 · 直方图上移到画面右上角 + 可完全关闭（× 关掉并记住偏好） */
+#app #hist{top:8px!important}
+#histClose{position:absolute;right:10px;top:8px;z-index:8;width:20px;height:20px;padding:0;
+  border-radius:50%;border:1px solid rgba(255,255,255,.14);background:rgba(16,16,20,.72);
+  color:#c9c9d2;font-size:12px;line-height:18px;text-align:center;cursor:pointer;
+  display:none;-webkit-tap-highlight-color:transparent}
+#histClose.show{display:block}
+#histClose:active{transform:scale(.9)}
+#app.hist-off #hist{display:none!important}
+#app.hist-off #histClose{display:none!important}
 </style>
 <script>
 /* ============================================================
@@ -9345,6 +9366,7 @@ window.PARAM_FOCUS_ON = (localStorage.getItem('iris_param_focus')!=='0');
     <canvas id="ov"></canvas>
     <canvas id="cropEd" aria-label="可视化裁剪：拖动四角或边缘调整裁剪框"></canvas>
     <canvas id="hist" width="260" height="104"></canvas>
+    <button type="button" id="histClose" title="关闭直方图" aria-label="关闭直方图">×</button>
     <div id="splitGuide" aria-hidden="true"></div>
     <div class="split-tag" id="splitTagL" aria-hidden="true">原图</div>
     <div class="split-tag" id="splitTagR" aria-hidden="true">成品</div>
@@ -14138,6 +14160,76 @@ function uploadSubjectMask(mask,W,H){
   gl.activeTexture(gl.TEXTURE0);
   requestRender();
 }
+/* ============================================================
+   v2.2.12 · 恢复 iOS 原生背景虚化：系统 Vision 人像分割
+   页面的启发式「自动主体检测」在 2.0 被置灰后，iOS 壳里原有的
+   「系统人像分割生成蒙版并虚化背景」入口在重写时丢了。现在接回来：
+   壳内把照片缩到 1024 长边交给原生 Vision，取回软蒙版直接驱动虚化；
+   并且记住这份蒙版，后续拖动虚化参数/主体框不会把结果冲掉。
+   ============================================================ */
+const NATIVE_MASK={busy:false,ready:false,id:'',W:0,H:0,mask:null,src:null};
+function nativeMaskBridge(){
+  try{ return (typeof window.__irisSegmentPerson==='function')?window.__irisSegmentPerson:null; }
+  catch(e){ return null; }
+}
+function personMaskSnapshot(){
+  let s=null;
+  try{ if(typeof LIVE!=='undefined') s=LIVE.fullSource||LIVE.still||null; }catch(e){}
+  if(!s) return null;
+  const sw=s.naturalWidth||s.videoWidth||s.width||0;
+  const sh=s.naturalHeight||s.videoHeight||s.height||0;
+  if(!sw||!sh) return null;
+  const k=Math.min(1,1024/Math.max(sw,sh));
+  const c=document.createElement('canvas');
+  c.width=Math.max(2,Math.round(sw*k)); c.height=Math.max(2,Math.round(sh*k));
+  try{ c.getContext('2d').drawImage(s,0,0,c.width,c.height); }catch(e){ return null; }
+  return c;
+}
+function requestNativeMask(){
+  const bridge=nativeMaskBridge();
+  if(!bridge){ toast('当前环境不支持系统人像分割（仅 iOS App 内可用）'); return; }
+  if(typeof imageReady!=='undefined'&&!imageReady){ toast('请先导入照片'); return; }
+  if(NATIVE_MASK.busy){ toast('正在生成人像蒙版，稍等一下'); return; }
+  const c=personMaskSnapshot();
+  if(!c){ toast('拿不到当前画面，重新导入一次照片试试'); return; }
+  NATIVE_MASK.busy=true; NATIVE_MASK.id='m'+Date.now();
+  toast('正在用系统人像分割生成蒙版…');
+  let data='';
+  try{ data=c.toDataURL('image/jpeg',0.92); }
+  catch(e){ NATIVE_MASK.busy=false; toast('蒙版请求失败'); return; }
+  if(!bridge(NATIVE_MASK.id,data.slice(data.indexOf(',')+1))){
+    NATIVE_MASK.busy=false; toast('蒙版请求没能送出去');
+  }
+}
+window.__irisMaskResult=function(id,ok,b64,w,h){
+  if(id&&NATIVE_MASK.id&&id!==NATIVE_MASK.id) return;
+  NATIVE_MASK.busy=false;
+  if(!ok||!b64){ toast('没检测到人物：换一张人像占比更大的照片'); return; }
+  const im=new Image();
+  im.onload=function(){
+    try{
+      const c=document.createElement('canvas');
+      c.width=im.naturalWidth; c.height=im.naturalHeight;
+      const cx=c.getContext('2d',{willReadFrequently:true});
+      cx.drawImage(im,0,0);
+      const d=cx.getImageData(0,0,c.width,c.height).data;
+      const n=c.width*c.height, mask=new Uint8Array(n);
+      for(let i=0;i<n;i++) mask[i]=d[i*4];
+      NATIVE_MASK.mask=mask; NATIVE_MASK.W=c.width; NATIVE_MASK.H=c.height;
+      NATIVE_MASK.ready=true; NATIVE_MASK.busy=false;
+      try{ NATIVE_MASK.src=LIVE.still||null; }catch(e){ NATIVE_MASK.src=null; }
+      state.bokeh.on=true; state.bokeh.detected={mode:'person'};
+      /* 先直接把蒙版与生成层推上去，保证立刻看到背景虚化 */
+      uploadSubjectMask(mask,c.width,c.height);
+      state.bokeh.detected.mode='person';
+      try{ if(typeof mutate==='function') mutate(()=>{}); }catch(e){}
+      render(); if(typeof buildPanel==='function') buildPanel(true);
+      toast('人像蒙版已生成 '+c.width+'×'+c.height+' · 背景虚化已开启');
+    }catch(e){ toast('蒙版解码失败'); }
+  };
+  im.onerror=function(){ toast('蒙版解码失败'); };
+  im.src='data:image/png;base64,'+b64;
+};
 function bokEffectiveMode(m){
   if(m!=='auto') return m;
   const L=BOK.low||bokSampleLow();
@@ -14241,6 +14333,15 @@ function bokComposeMask(base,W,H){
 }
 function rebuildSubject(silent){
   const cfg=state.bokeh;
+  /* v2.2.12 · iOS 系统人像分割结果优先：同一次照片的蒙版持续有效，涂抹/参数调整都在它之上叠加 */
+  if(NATIVE_MASK.ready&&NATIVE_MASK.mask&&(function(){ try{ return !NATIVE_MASK.src||NATIVE_MASK.src===LIVE.still; }catch(e){ return true; } })()){
+    try{
+      const composed=bokComposeMask(NATIVE_MASK.mask,NATIVE_MASK.W,NATIVE_MASK.H);
+      uploadSubjectMask(composed,NATIVE_MASK.W,NATIVE_MASK.H);
+      if(!silent) buildPanel(true);
+      return true;
+    }catch(e){}
+  }
   const m=bokEffectiveMode(cfg.mode);
   const L=BOK.low||bokSampleLow(); if(!L) return false;
   /* 语义 matte 优先：区域工作台一键生成的主体，不依赖自动检测也不被笔迹覆盖 */
@@ -15016,12 +15117,110 @@ function rasterHeal(){
 }
 function healStrokes(){ return (state.brushStrokes||[]).filter(st=>st.type===5); }
 function clearHeal(){
+  try{ HEAL_UNDO.length=0; }catch(e){}
   return mutate(()=>{
     state.brushStrokes=(state.brushStrokes||[]).filter(st=>st.type!==5);
     if(drawMode==='brush5') drawMode=null;
     healGenOn=false; healReady=false;
     rebuildBrushTextures(); buildPanel(true);
   });
+}
+/* ============================================================
+   v2.2.12 · 消除结果撤销
+   以前消除完按「撤销」只会弹掉一笔遮罩，生成层直接用 healGenOn=false 关掉：
+   多段消除时回不到上一份结果，用户看到的就是「撤销没用」。
+   现在每完成一次消除就记录一份结果快照（笔迹 + MI-GAN 结果 JPEG / 快速纹理标记），
+   ↶ 先撤未应用的涂鸦，再按快照逐步回退到上一份消除结果，最后回到原图。
+   ============================================================ */
+const HEAL_UNDO=[];
+function healHealSig(){
+  return (state.brushStrokes||[]).filter(st=>st.type===5).map(st=>{
+    const pts=st.pts||[], last=pts[pts.length-1]||[0,0];
+    return (st.erase?'E':'A')+(+st.size||0).toFixed(3)+'@'+pts.length+':'+(+last[0]||0).toFixed(3)+','+(+last[1]||0).toFixed(3);
+  }).join('|');
+}
+function healUploadGenCanvas(cv){
+  if(!healFieldAvailable||!healGenTex) return;
+  gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D,healGenTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv);
+  gl.activeTexture(gl.TEXTURE0);
+}
+function healUndoRecord(gen){
+  try{
+    const entry={strokes:JSON.parse(JSON.stringify(state.brushStrokes||[])),gen:!!gen,jpg:null,sig:healHealSig()};
+    if(gen&&HEAL_AI.canvas&&HEAL_AI.canvas.width){
+      try{ entry.jpg=HEAL_AI.canvas.toDataURL('image/jpeg',0.92); }catch(e){ entry.jpg=null; }
+    }
+    const top=HEAL_UNDO[HEAL_UNDO.length-1];
+    if(top&&top.sig===entry.sig) HEAL_UNDO[HEAL_UNDO.length-1]=entry;
+    else { HEAL_UNDO.push(entry); while(HEAL_UNDO.length>3) HEAL_UNDO.shift(); }
+  }catch(e){}
+}
+function healRestoreEntry(entry){
+  healGenOn=false; healReady=false; healFieldKey=''; maskPaintKey='';
+  try{ rebuildBrushTextures(); }catch(e){}
+  try{ rebuildMaskPaint(true); }catch(e){}
+  if(entry&&entry.gen&&entry.jpg){
+    try{
+      const im=new Image();
+      im.onload=()=>{
+        try{
+          if(!HEAL_AI.canvas) HEAL_AI.canvas=document.createElement('canvas');
+          const gc=HEAL_AI.canvas; gc.width=im.naturalWidth||im.width; gc.height=im.naturalHeight||im.height;
+          gc.getContext('2d').drawImage(im,0,0);
+          healUploadGenCanvas(gc);
+          healGenOn=true; healReady=false;
+          render(); try{ buildPanel(true); }catch(e){}
+        }catch(e){}
+      };
+      im.onerror=()=>{ try{ render(); }catch(e){} };
+      im.src=entry.jpg;
+      healGenOn=true; healReady=false; render();
+      return;
+    }catch(e){}
+  }
+  if(entry&&!entry.gen){ healReady=true; healGenOn=false; }
+  else { healGenOn=false; healReady=false; }
+  render(); try{ buildPanel(true); }catch(e){}
+}
+function healUndoAction(){
+  if(!(typeof drawMode==='string'&&drawMode==='brush5')) return false;
+  if(typeof healBusy!=='undefined'&&healBusy){ toast('正在计算消除结果，稍等一下'); return true; }
+  const hs=healStrokes();
+  const top=HEAL_UNDO[HEAL_UNDO.length-1]||null;
+  if(!hs.length&&!top) return false;
+  const before=JSON.stringify(state);
+  const popStroke=()=>{
+    for(let i=state.brushStrokes.length-1;i>=0;i--){
+      if(state.brushStrokes[i].type===5){ state.brushStrokes.splice(i,1); return true; }
+    }
+    return false;
+  };
+  const sig=healHealSig();
+  if(!top||sig!==top.sig){
+    /* 还有没应用的涂鸦：先撤掉最后一笔；若撤回到上次结果对应的笔迹，把结果层恢复回来 */
+    popStroke();
+    try{ commit(before); }catch(e){}
+    if(top&&healHealSig()===top.sig) healRestoreEntry(top);
+    else {
+      healGenOn=false; healReady=false; healFieldKey=''; maskPaintKey='';
+      try{ rebuildBrushTextures(); }catch(e){}
+      try{ rebuildMaskPaint(true); }catch(e){}
+      render(); try{ buildPanel(true); }catch(e){}
+    }
+    toast('已撤销上一笔');
+    return true;
+  }
+  /* 当前正显示着最新消除结果：弹出它，恢复上一份结果；没有上一份就回到原图 */
+  HEAL_UNDO.pop();
+  const prev=HEAL_UNDO[HEAL_UNDO.length-1]||null;
+  if(prev) state.brushStrokes=JSON.parse(JSON.stringify(prev.strokes||[]));
+  else state.brushStrokes=(state.brushStrokes||[]).filter(st=>st.type!==5);
+  try{ commit(before); }catch(e){}
+  healRestoreEntry(prev);
+  toast(prev?'已撤销上一次消除 · 回到上一份结果':'已撤销消除 · 已恢复原图');
+  return true;
 }
 /* ============================================================
    消除导向场 · v1.0.33
@@ -15046,10 +15245,76 @@ function clearHeal(){
      输出  = (v + 1) * 127.5
    首次调用才加载 27MB 模型，之后常驻。
    ============================================================ */
-const HEAL_AI={sess:null,ort:null,pending:null,canvas:null,busy:false,lastMs:0};
-function healAIInit(){
+const HEAL_AI={sess:null,ort:null,pending:null,canvas:null,busy:false,lastMs:0,onProg:null};
+const HEAL_PROGRESS={phase:'',pct:-1,text:'',timer:0,inferT0:0,inferEst:7500};
+function healProgressPaint(){
+  const el=document.getElementById('healProg'); if(!el) return;
+  const fill=document.getElementById('healProgFill'), txt=document.getElementById('healProgTxt'), pc=document.getElementById('healProgPct');
+  if(!fill||!txt||!pc) return;
+  const p=HEAL_PROGRESS.pct, known=(typeof p==='number'&&p>=0);
+  el.classList.toggle('indet',!known);
+  fill.style.width=(known?Math.max(0,Math.min(100,p)):36)+'%';
+  txt.textContent=HEAL_PROGRESS.text||'';
+  pc.textContent=known?Math.round(p)+'%':'';
+}
+function healProgressSet(phase,pct,text){
+  HEAL_PROGRESS.phase=phase||'';
+  HEAL_PROGRESS.pct=(typeof pct==='number')?pct:-1;
+  HEAL_PROGRESS.text=text||'';
+  try{ healProgressPaint(); }catch(e){}
+}
+function healProgressStop(){ try{ clearInterval(HEAL_PROGRESS.timer); }catch(e){} HEAL_PROGRESS.timer=0; }
+function healProgressInferStart(){
+  healProgressStop();
+  const t0=(typeof performance!=='undefined'?performance.now():Date.now());
+  HEAL_PROGRESS.inferT0=t0;
+  const est=Math.max(2500,HEAL_AI.lastMs||7000);
+  HEAL_PROGRESS.inferEst=est;
+  const paint=()=>{
+    const now=(typeof performance!=='undefined'?performance.now():Date.now());
+    const el=(now-t0)/1000;
+    const p=Math.min(94,8+86*(1-Math.exp(-(now-t0)/Math.max(650,est*1.15))));
+    healProgressSet('infer',p,'正在重建纹理… '+el.toFixed(1)+'s');
+  };
+  paint();
+  HEAL_PROGRESS.timer=setInterval(paint,120);
+}
+async function healFetchWithProgress(url,onProgress){
+  const r=await fetch(url);
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  const total=parseInt(r.headers.get('content-length')||'0',10)||0;
+  if(!r.body||typeof r.body.getReader!=='function'){
+    const ab=await r.arrayBuffer();
+    try{ if(onProgress) onProgress(ab.byteLength,total||ab.byteLength); }catch(e){}
+    return new Uint8Array(ab);
+  }
+  const reader=r.body.getReader(), chunks=[];
+  let loaded=0, lastTick=0;
+  while(true){
+    const rd=await reader.read(); if(rd.done) break;
+    const v=rd.value; chunks.push(v); loaded+=v.length;
+    if(onProgress&&(loaded-lastTick>=131072||(total&&loaded>=total))){
+      lastTick=loaded; try{ onProgress(loaded,total); }catch(e){}
+    }
+  }
+  const out=new Uint8Array(loaded); let off=0;
+  for(let i=0;i<chunks.length;i++){ out.set(chunks[i],off); off+=chunks[i].length; }
+  try{ if(onProgress) onProgress(loaded,total||loaded); }catch(e){}
+  return out;
+}
+/* v2.2.12 · 模型/运行时落到 App 原生持久缓存（LocalPageServer 的 /__iris_cache/），
+   热更新换了页面目录甚至 blob 页面后依然从本机 http://127.0.0.1 秒载，不再重新下载 27MB */
+function irisSaveNativeCache(rel,bytes){
+  try{
+    if(!window.__irisIOSBridge) return;
+    fetch('./__iris_cache/'+rel,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:bytes}).catch(()=>{});
+  }catch(e){}
+}
+function healAIInit(onProg){
   if(HEAL_AI.sess) return Promise.resolve(HEAL_AI.sess);
+  if(onProg) HEAL_AI.onProg=onProg;
   if(HEAL_AI.pending) return HEAL_AI.pending;
+  const report=(phase,pct,text)=>{ try{ if(HEAL_AI.onProg) HEAL_AI.onProg(phase,pct,text); }catch(e){} };
   const RAW='https://raw.githubusercontent.com/david1a21/iris-palette/main/web/';
   const PAGES='https://irisplus.pages.dev/';
   const JSD='https://fastly.jsdelivr.net/gh/david1a21/iris-palette@main/web/';
@@ -15059,6 +15324,14 @@ function healAIInit(){
   const DB_WASM='https://aka.doubaocdn.com/s/f8xzVtGerd';
   const DB_MODEL='https://aka.doubaocdn.com/s/hFg0ur0k1E';
   const MODEL_KEY='iris-migan-v1';
+  const sayEngine=(prefix)=>(loaded,total)=>{
+    if(total>0) report('engine',Math.min(99,loaded/total*100),prefix+(loaded/1048576).toFixed(1)+' / '+(total/1048576).toFixed(1)+' MB');
+    else report('engine',-1,prefix+(loaded/1048576).toFixed(1)+' MB');
+  };
+  const sayModel=(loaded,total)=>{
+    if(total>0) report('model',Math.min(100,loaded/total*100),'正在下载消除模型 '+(loaded/1048576).toFixed(1)+' / '+(total/1048576).toFixed(1)+' MB');
+    else report('model',-1,'正在下载消除模型 '+(loaded/1048576).toFixed(1)+' MB');
+  };
   const loadOrt=async()=>{
     const list=[
       {direct:true, base:'./ort/'},
@@ -15071,6 +15344,7 @@ function healAIInit(){
     for(const it of list){
       try{
         let ort=null;
+        report('engine',-1,'正在加载消除引擎…');
         if(it.direct){ ort=await import('./ort/ort.min.mjs'); }
         else{
           const mjsUrl=it.mjs||(it.base+'ort.min.mjs');
@@ -15078,25 +15352,29 @@ function healAIInit(){
           if(!r.ok) throw new Error('HTTP '+r.status);
           const code=await r.text();
           if(code.length<100000) throw new Error('ort 运行时不完整');
+          irisSaveNativeCache('ort/ort.min.mjs',new TextEncoder().encode(code));
+          if(it.glue){
+            try{ const gr=await fetch(it.glue); const gt=await gr.text();
+              if(gt.length>1000){ irisSaveNativeCache('ort/ort-wasm-simd-threaded.mjs',new TextEncoder().encode(gt)); }
+            }catch(e){}
+          }
           const bu=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
           ort=await import(bu);
         }
         try{ ort.env.wasm.numThreads=1; }catch(e){}
         if(it.mjs){
           try{ ort.env.wasm.wasmPaths={mjs:it.glue, wasm:it.wasm}; }catch(e){}
-          /* 预取 wasm 字节备用；取不到也没关系，ORT 会按 wasm 地址自己拉 */
+          /* 预取 wasm 字节并上报下载进度；取不到也没关系，ORT 会按 wasm 地址自己拉 */
           try{
-            const wr=await fetch(it.wasm);
-            if(wr.ok){ const wb=new Uint8Array(await wr.arrayBuffer()); if(wb.length>1000000) ort.env.wasm.wasmBinary=wb; }
+            report('engine',-1,'正在加载消除引擎…');
+            const wb=await healFetchWithProgress(it.wasm,sayEngine('正在加载消除引擎 '));
+            if(wb.length>1000000){ ort.env.wasm.wasmBinary=wb; irisSaveNativeCache('ort/ort-wasm-simd-threaded.wasm',wb); }
           }catch(e){}
         }else{
           try{ ort.env.wasm.wasmPaths=it.base; }catch(e){}
           try{
-            const wr=await fetch(it.base+'ort-wasm-simd-threaded.wasm');
-            if(wr.ok){
-              const wb=new Uint8Array(await wr.arrayBuffer());
-              if(wb.length>1000000){ ort.env.wasm.wasmBinary=wb; }
-            }
+            const wb=await healFetchWithProgress(it.base+'ort-wasm-simd-threaded.wasm',sayEngine('正在加载消除引擎 '));
+            if(wb.length>1000000){ ort.env.wasm.wasmBinary=wb; irisSaveNativeCache('ort/ort-wasm-simd-threaded.wasm',wb); }
           }catch(e){}
         }
         return ort;
@@ -15111,43 +15389,46 @@ function healAIInit(){
         const c=await caches.open('iris-models');
         for(const k of [MODEL_KEY,DB_MODEL,RAW+'models/migan.onnx']){
           const hit=await c.match(k);
-          if(hit&&hit.ok){ const b=new Uint8Array(await hit.arrayBuffer()); if(b.length>1000000) return b; }
+          if(hit&&hit.ok){ const ab=await hit.arrayBuffer(); const b=new Uint8Array(ab); if(b.length>1000000){ report('model',100,'消除模型已缓存 · 正在载入'); return b; } }
         }
       }
     }catch(e){}
     /* ② 页面同目录（安装包 / 站点自带） */
     try{
+      report('model',-1,'正在载入本地消除模型…');
       const r=await fetch('./models/migan.onnx');
-      if(r.ok){ const b=new Uint8Array(await r.arrayBuffer()); if(b.length>1000000) return b; }
+      if(r.ok){ const ab=await r.arrayBuffer(); const b=new Uint8Array(ab); if(b.length>1000000) return b; }
     }catch(e){}
     /* ③ 远程：豆包 CDN 首选 → GitHub raw → Pages 分片 → fastly jsDelivr */
     const singles=[DB_MODEL,RAW+'models/migan.onnx','https://github.com/david1a21/iris-palette/raw/main/web/models/migan.onnx'];
     for(const u of singles){
       try{
-        const r=await fetch(u);
-        if(!r.ok) continue;
-        const copy=r.clone();
-        const b=new Uint8Array(await r.arrayBuffer());
+        const b=await healFetchWithProgress(u,sayModel);
         if(b.length>1000000){
-          try{ if(typeof caches!=='undefined'){ const c=await caches.open('iris-models'); await c.put(MODEL_KEY,new Response(copy,{headers:{'Content-Type':'application/octet-stream'}})); } }catch(e){}
+          try{ if(typeof caches!=='undefined'){ const c=await caches.open('iris-models'); await c.put(MODEL_KEY,new Response(b.slice(),{headers:{'Content-Type':'application/octet-stream'}})); } }catch(e){}
+          irisSaveNativeCache('models/migan.onnx',b);
+          report('model',100,'消除模型已下载完成');
           return b;
         }
       }catch(e){}
     }
     try{
-      const parts=[];
+      const parts=[]; let loadedTotal=0;
       for(let i=0;i<8;i++){
         const r=await fetch(PAGES+'models/migan.part'+i);
         if(r.status===404) break;
         if(!r.ok) throw new Error('HTTP '+r.status);
-        parts.push(new Uint8Array(await r.arrayBuffer()));
+        const ab=await r.arrayBuffer(); parts.push(new Uint8Array(ab)); loadedTotal+=ab.byteLength;
+        report('model',Math.min(99,loadedTotal/(28*1048576)*100),'正在下载消除模型 '+(loadedTotal/1048576).toFixed(1)+' MB');
       }
       if(parts.length){
         const total=parts.reduce((n,a)=>n+a.length,0);
         if(total>1000000){
           const out=new Uint8Array(total); let off=0;
           parts.forEach(a=>{ out.set(a,off); off+=a.length; });
-          try{ if(typeof caches!=='undefined'){ const c=await caches.open('iris-models'); await c.put(MODEL_KEY,new Response(out,{headers:{'Content-Type':'application/octet-stream'}})); } }catch(e){}
+          try{ if(typeof caches!=='undefined'){ const c=await caches.open('iris-models'); await c.put(MODEL_KEY,new Response(out.slice(),{headers:{'Content-Type':'application/octet-stream'}})); } }catch(e){}
+          irisSaveNativeCache('models/migan.onnx',out);
+          report('model',100,'消除模型已下载完成');
           return out;
         }
       }
@@ -15157,6 +15438,7 @@ function healAIInit(){
   const p=(async()=>{
     const ort=await loadOrt();
     const buf=await loadModel();
+    report('init',-1,'正在初始化消除模型…');
     HEAL_AI.sess=await ort.InferenceSession.create(buf,{executionProviders:['wasm']});
     HEAL_AI.ort=ort;
     return HEAL_AI.sess;
@@ -15229,7 +15511,9 @@ async function healAIRun(){
     ch[3*S*S+i]=(id[i*4+2]/127.5-1)*keep;
   }
   const t0=(typeof performance!=='undefined'?performance.now():Date.now());
-  const sess=await healAIInit();
+  if(!HEAL_AI.sess) healProgressSet('engine',-1,'正在准备消除模型…');
+  const sess=await healAIInit((phase,pct,text)=>{ healProgressSet(phase,pct,text); });
+  try{ healProgressInferStart(); }catch(e){}
   const ort=HEAL_AI.ort;
   const out=await sess.run({gen_input:new ort.Tensor('float32',ch,[1,4,S,S])});
   const r=out.gen_output||out[Object.keys(out)[0]];
@@ -15261,6 +15545,8 @@ async function healAIRun(){
   gl.activeTexture(gl.TEXTURE0);
   healGenOn=true;
   HEAL_AI.lastMs=Math.round((typeof performance!=='undefined'?performance.now():Date.now())-t0);
+  try{ healUndoRecord(true); }catch(e){}
+  try{ healProgressSet('infer',100,'消除完成'); }catch(e){}
   render();
   return true;
 }
@@ -15282,13 +15568,17 @@ function healAITry(){
   const first=!HEAL_AI.sess;
   /* healBusy 驱动消除卡上的主按钮与状态行：点下去立刻有反馈，不会以为点空了 */
   healBusy=true;
+  healProgressStop();
+  if(first) healProgressSet('engine',-1,'正在准备消除模型…');
+  else healProgressSet('infer',4,'正在重建纹理… 0.0s');
   healAIToast(first?'正在加载消除模型（首次约 27MB）…':'正在重建纹理…');
   healPill(first?'正在准备消除模型…':'正在重建纹理…',true);
   try{ if(typeof IP!=='undefined'&&IP.syncHud) IP.syncHud(true); }catch(err){}
   try{ buildPanel(true); }catch(err){}
   healAIRun().then(ok=>{
     if(job!==healAIJob) return;
-    healBusy=false; healPill(null,false);
+    healProgressStop();
+    healBusy=false; healPill(null,false); healProgressSet('',-1,'');
     try{ if(typeof IP!=='undefined'&&IP.syncHud) IP.syncHud(true); }catch(err){}
     try{ buildPanel(true); }catch(err){}
     if(ok){
@@ -15298,10 +15588,11 @@ function healAITry(){
     else healAIToast('消除未生效，已回退到纹理补全');
   }).catch(e=>{
     if(job!==healAIJob) return;
+    healProgressStop(); healProgressSet('',-1,'');
     healBusy=false; healPill(null,false);
     healGenOn=false;
     /* 生成不可用就退回「快速纹理」的导向场，至少给出一个结果而不是原地不动 */
-    try{ healReady=true; buildHealField(rasterHeal(),false); }catch(err){}
+    try{ healReady=true; buildHealField(rasterHeal(),false); healUndoRecord(false); }catch(err){}
     try{ if(typeof IP!=='undefined'&&IP.syncHud) IP.syncHud(true); }catch(err){}
     try{ buildPanel(true); }catch(err){}
     healAIToast('消除引擎不可用，已改用快速纹理：'+(e&&e.message?e.message:'未知错误'));
@@ -15336,7 +15627,7 @@ function healCommit(){
       }
     }catch(err){}
     healReady=true; healGenOn=false;
-    try{ buildHealField(rasterHeal(),false); }catch(err){}
+    try{ buildHealField(rasterHeal(),false); healUndoRecord(false); }catch(err){}
     render(); buildPanel(true);
     toast('已用快速纹理补全 · 可再涂一次补细节');
     return;
@@ -16923,6 +17214,28 @@ function drawHistogram(){
   x.globalCompositeOperation='source-over';
   render();
 }
+/* v2.2.12 · 直方图关闭按钮：彻底隐藏（不只是切成 off 占位图标），偏好写入本机 */
+(function(){
+  const btn=document.getElementById('histClose'), hist=document.getElementById('hist');
+  const app=document.getElementById('app');
+  if(!btn||!hist||!app) return;
+  const KEY='iris_hist_closed';
+  const apply=(closed)=>{
+    app.classList.toggle('hist-off',!!closed);
+    btn.classList.toggle('show',!closed);
+    hist.style.display=closed?'none':'';
+    if(closed){ try{ histMode='off'; }catch(e){} }
+  };
+  apply(false);
+  try{ if(localStorage.getItem(KEY)==='1'){ try{ histMode='off'; }catch(e){} apply(true); } }catch(e){}
+  btn.addEventListener('click',e=>{
+    e.preventDefault(); e.stopPropagation();
+    apply(true); try{ localStorage.setItem(KEY,'1'); }catch(err){}
+    try{ toast('已关闭直方图 · 可在「设置 → 界面与开关」重新打开'); }catch(err){}
+  });
+  window.__irisHistSet=apply;
+  window.__irisHistReset=()=>{ try{ localStorage.removeItem(KEY); }catch(e){} apply(false); };
+})();
 /* ------------------------------------------------------------------
    右上角直方图（RGB 三通道显示）：短按照旧切 RGB / 亮度 / 隐藏，
    长按 ≥450ms 直接打开「照片 EXIF 信息」独立页。
@@ -19348,7 +19661,9 @@ function elPointerUp(){
   return true;
 }
 
+let ipTouchPinch=null;
 stage.addEventListener('pointerdown',e=>{
+  if(ipTouchPinch) return;
   if(e.target.closest('button')||e.target.closest('.zoomctl')||e.target.closest('#hist')||
      e.target.closest('#splitHandle')||e.target.closest('.import-card')||
      e.target.closest('.live-bar')||e.target.closest('.live-badge')||
@@ -19358,7 +19673,24 @@ stage.addEventListener('pointerdown',e=>{
   const ipk=(typeof IP!=='undefined')?IP.kind():null;
   if(ipk){
     IP.ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(IP.ptrs.size>=2){ IP.pinchBegin(); capturePointer(stage,e); return; }
+    if(IP.ptrs.size>=2){
+      if(typeof drawMode==='string'&&drawMode==='brush5'){
+        /* v2.2.12 · 消除笔：第二指落下 = 双指缩放照片。
+           先取消第一指刚落下的那笔（否则一捏合就多出一道笔迹），再接入普通画布的缩放/平移。 */
+        try{ IP.cancelStrokeForPinch(); }catch(err){}
+        IP.pinch=null;
+        IP.ptrs.forEach((pt,id)=>pointers.set(id,{x:pt.x,y:pt.y}));
+        const arr=[...pointers.values()];
+        if(arr.length>=2){
+          pinchStart={dist:Math.max(8,Math.hypot(arr[0].x-arr[1].x,arr[0].y-arr[1].y)),zoom:state.zoom,
+            mid:[(arr[0].x+arr[1].x)/2,(arr[0].y+arr[1].y)/2],pan:[...state.pan]};
+        }
+        dragStart=null;
+        capturePointer(stage,e);
+        return;
+      }
+      IP.pinchBegin(); capturePointer(stage,e); return;
+    }
   }
   /* 分屏开启时，单击画面任意空白处可把分割线移到这里；
      涂抹模式下短点绝不能挪线 —— 以前分屏开着涂一下就跑偏。 */
@@ -19387,15 +19719,22 @@ stage.addEventListener('pointerdown',e=>{
   }
 });
 stage.addEventListener('pointermove',e=>{
+  if(ipTouchPinch) return;
   const ipk=(typeof IP!=='undefined')?IP.kind():null;
+  const healPinching=ipk&&typeof drawMode==='string'&&drawMode==='brush5'&&IP.ptrs.size>=2&&pointers.size>=2;
   if(ipk){
     if(IP.ptrs.has(e.pointerId)) IP.ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(IP.pinch&&IP.ptrs.size>=2){ IP.pinchMove(); return; }
-    if(IP.drag){ IP.move(e); render(); return; }
-    /* 未按下时也跟着走，笔刷多大一眼可见；离开时清掉（旧版会留在原地） */
-    const r=stage.getBoundingClientRect();
-    brushCursor=[e.clientX-r.left,e.clientY-r.top];
-    render();
+    if(healPinching){
+      /* 消除笔双指缩放：同步到通用 pointers，走下面的缩放 / 平移分支 */
+      IP.ptrs.forEach((pt,id)=>pointers.set(id,{x:pt.x,y:pt.y}));
+    } else {
+      if(IP.pinch&&IP.ptrs.size>=2){ IP.pinchMove(); return; }
+      if(IP.drag){ IP.move(e); render(); return; }
+      /* 未按下时也跟着走，笔刷多大一眼可见；离开时清掉（旧版会留在原地） */
+      const r=stage.getBoundingClientRect();
+      brushCursor=[e.clientX-r.left,e.clientY-r.top];
+      render();
+    }
   } else if(brushCursor){ brushCursor=null; render(); }
   if(elPointerMove(e)) return;
   if(LIVE.holdTimer&&Math.hypot(e.clientX-LIVE.holdX,e.clientY-LIVE.holdY)>8){
@@ -19411,11 +19750,13 @@ stage.addEventListener('pointermove',e=>{
     state.pan=[pinchStart.pan[0]+(mid[0]-pinchStart.mid[0])/r.width/state.zoom,
                pinchStart.pan[1]+(mid[1]-pinchStart.mid[1])/r.height/state.zoom];
     $('#zVal').textContent=Math.round(state.zoom*100)+'%'; render();
+    try{ if(typeof IP!=='undefined'&&IP.kind()){ IP.rangeKey=''; IP.paintVis(); } }catch(err){}
   } else if(pointers.size===1&&dragStart&&Math.abs(state.zoom-1)>0.005){
     const r=stage.getBoundingClientRect();
     state.pan=[clamp(dragStart.pan[0]+(e.clientX-dragStart.x)/r.width/state.zoom,-1,1),
                clamp(dragStart.pan[1]+(e.clientY-dragStart.y)/r.height/state.zoom,-1,1)];
     render();
+    try{ if(typeof IP!=='undefined'&&IP.kind()){ IP.rangeKey=''; IP.paintVis(); } }catch(err){}
   }
 });
 ['pointerup','pointercancel'].forEach(t=>stage.addEventListener(t,e=>{
@@ -19460,6 +19801,54 @@ stage.addEventListener('pointermove',e=>{
     pinchStart=null; dragStart=null;
   }
 }));
+/* v2.2.12 · iOS 真机兜底：消除笔下的双指缩放同时接管 Touch Events。
+   iOS Safari 上第二指落下时 pointer 事件偶尔会被识破成滚动手势或 pointercancel，
+   导致「捏海报错、还顺手画出一笔」。这里在 touch 层直接取消刚起的那笔，
+   再用两指距离自己算缩放/平移（与 pointer 分支互斥，不会双倍缩放）。 */
+function ipPinchTouchStart(e){
+  if(typeof drawMode!=='string'||drawMode!=='brush5') return;
+  if(!e.touches||e.touches.length<2) return;
+  try{ if(typeof IP!=='undefined'&&IP.cancelStrokeForPinch) IP.cancelStrokeForPinch(); }catch(err){}
+  const a=e.touches[0],b=e.touches[1];
+  const d=Math.max(8,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY));
+  ipTouchPinch={dist:d,zoom:state.zoom,pan:[...state.pan],
+    mid:[(a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2]};
+  try{ if(typeof IP!=='undefined'){ IP.ptrs.clear(); IP.pinch=null; IP.drag=null; } }catch(err){}
+  pointers.clear(); pinchStart=null; dragStart=null; splitTap=null; brushCursor=null;
+  try{ e.preventDefault(); }catch(err){}
+  render();
+}
+function ipPinchTouchMove(e){
+  if(!ipTouchPinch) return;
+  if(!e.touches||e.touches.length<2){ return; }
+  try{ e.preventDefault(); }catch(err){}
+  const a=e.touches[0],b=e.touches[1];
+  const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+  state.zoom=clamp(ipTouchPinch.zoom*d/ipTouchPinch.dist,MIN_ZOOM,8);
+  const mid=[(a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2];
+  const r=stage.getBoundingClientRect();
+  state.pan=[ipTouchPinch.pan[0]+(mid[0]-ipTouchPinch.mid[0])/r.width/state.zoom,
+             ipTouchPinch.pan[1]+(mid[1]-ipTouchPinch.mid[1])/r.height/state.zoom];
+  const zv=$('#zVal'); if(zv) zv.textContent=Math.round(state.zoom*100)+'%';
+  render();
+  try{ if(typeof IP!=='undefined'&&IP.kind()){ IP.rangeKey=''; IP.paintVis(); } }catch(err){}
+}
+function ipPinchTouchEnd(e){
+  if(!ipTouchPinch) return;
+  if(!e.touches||e.touches.length<2){
+    ipTouchPinch=null;
+    try{ if(typeof IP!=='undefined'){ IP.ptrs.clear(); IP.pinch=null; IP.drag=null; } }catch(err){}
+    pointers.clear(); pinchStart=null; dragStart=null;
+  }
+}
+['touchstart','touchmove'].forEach(t=>stage.addEventListener(t,e=>{
+  if(t==='touchstart') ipPinchTouchStart(e); else ipPinchTouchMove(e);
+},{passive:false,capture:true}));
+['touchend','touchcancel'].forEach(t=>stage.addEventListener(t,ipPinchTouchEnd,{passive:true,capture:true}));
+try{ document.addEventListener('gesturestart',e=>{
+  if(typeof drawMode==='string'&&drawMode==='brush5') e.preventDefault();
+},{passive:false}); }catch(e){}
+
 stage.addEventListener('wheel',e=>{
   e.preventDefault();
   /* v1.0.88 · 涂抹时滚轮改笔刷大小（修图软件的通行手感），不再缩放照片 */
@@ -19820,6 +20209,7 @@ function mutate(fn,preview){ const b=deep(state); fn();
   try{ schedulePadTone(); }catch(e){}
   if(window.IrisAutosave) IrisAutosave.schedule(); }
 function undo(){
+  try{ if(typeof drawMode==='string'&&drawMode==='brush5'&&typeof healUndoAction==='function'&&healUndoAction()) return; }catch(e){}
   if(!undoStack.length)return;
   const step=undoStack.pop();
   state=irisApply(deep(state),step.b);
@@ -21995,7 +22385,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.11';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.12';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -22522,6 +22912,15 @@ async function irisApplyRemoteUpdate(btn){
     if(!got) throw lastErr||new Error('下载失败');
     const {t,ver}=got;
     if(remote&&irisSemverCmp(ver,remote)<0) throw new Error('线上仍是旧版本，请稍后再试');
+    /* v2.2.12 · iOS 新壳（build 67+）：交给原生下载到 current/ 再走本地 http 服务切换。
+       这样 origin 固定不变，Cache Storage、localStorage 与已缓存模型都不会丢。 */
+    try{
+      if(window.__irisNativeHotUpdate&&window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.iris){
+        window.webkit.messageHandlers.iris.postMessage({op:'hotUpdateCheck',ver:ver});
+        toast('已交给 App 下载 '+ver+'，完成后会弹窗确认'); btn.disabled=false; btn.textContent=old;
+        return;
+      }
+    }catch(e){}
     toast('已获取 '+ver+'，正在切换到新版…');
     const base=(()=>{try{const h=location.protocol==='blob:'?location.href.slice(5):location.href;return new URL('./',h).href}catch(e){return './'}})();
     const html=t.replace(/<head([^>]*)>/i,'<head$1><base href="'+base.replace(/"/g,'&quot;')+'">');
@@ -22858,7 +23257,7 @@ function renderSettingsPage(body){
      重绘整页，旧版会把用户刚展开的分类又收回去。 */
   const openState={};
   const CATS=[
-    {ic:'◐',name:'界面与开关',sub:'简洁 / 沉浸 / 专注 / 外观 / 相机',n:'5 项',items:[
+    {ic:'◐',name:'界面与开关',sub:'简洁 / 沉浸 / 专注 / 外观 / 直方图 / 相机',n:'6 项',items:[
       {k:'switch',ic:'▣',n:'简洁模式',on:()=>!!window.SIMPLE_ON,off:'完整',yes:'简洁',
         toggle:()=>setSimple(!window.SIMPLE_ON)},
       {k:'switch',ic:'⛶',n:'沉浸大图',on:()=>irisSkin.ui==='focus',off:'原版',yes:'沉浸',
@@ -22866,6 +23265,8 @@ function renderSettingsPage(body){
       {k:'switch',ic:'◎',n:'专注参数',on:()=>!!window.PARAM_FOCUS_ON,off:'关',yes:'开',
         toggle:()=>setParamFocus(!window.PARAM_FOCUS_ON)},
       {k:'go',ic:'◐',n:'外观与主题',page:'appearance'},
+      {k:'switch',ic:'▤',n:'直方图',on:()=>{ try{ return localStorage.getItem('iris_hist_closed')!=='1'; }catch(e){ return true; } },off:'隐藏',yes:'显示',
+        toggle:()=>{ try{ if(localStorage.getItem('iris_hist_closed')==='1'){ if(window.__irisHistReset) window.__irisHistReset(); else localStorage.removeItem('iris_hist_closed'); } else { if(window.__irisHistSet) window.__irisHistSet(true); localStorage.setItem('iris_hist_closed','1'); } }catch(e){} }},
       {k:'switch',ic:'◉',n:'相机工作台 · 独立拍摄页',
         on:()=>typeof CAM!=='undefined'&&CAM.on,off:'开启',yes:'关闭',
         toggle:()=>{ try{ camToggle(); }catch(e){ toast('相机工作台暂不可用'); } }}
@@ -25247,10 +25648,22 @@ function buildHealCard(){
   if(wait) go.setAttribute('aria-disabled','true'); else go.onclick=healCommit;
   box.append(go);
 
+  /* ④½ 进度条：仅在计算 / 首次下载模型时出现，很小一条，不抢主按钮 */
+  if(busy){
+    const pr=document.createElement('div'); pr.className='heal-prog'; pr.id='healProg';
+    pr.setAttribute('role','progressbar');
+    pr.innerHTML='<div class="hp-h"><span id="healProgTxt"></span><b id="healProgPct"></b></div>'+
+      '<div class="hp-track"><i class="hp-fill" id="healProgFill"></i></div>';
+    box.append(pr);
+    try{ healProgressPaint(); }catch(e){}
+  }
+
   /* ⑤ 一句说明，随状态变化，不再写成长段 */
   const stEl=document.createElement('div'); stEl.className='heal-state';
   stEl.innerHTML= busy
-    ? '<span class="heal-spin"></span>模型正在补这块区域，几秒就好，你可以先松手'
+    ? '<span class="heal-spin"></span>'+(typeof HEAL_AI!=='undefined'&&!HEAL_AI.sess
+        ?'首次使用需下载约 27MB 模型并缓存在本机，进度见上方进度条'
+        :'模型正在补这块区域，几秒就好，你可以先松手')
     : (okDone&&n?'<b class="ok">✓ 已完成</b> · 想再擦别的地方，直接接着涂'
       : (n?'<b class="warn">'+ink+' 处待处理</b> · 涂满整个物体再点上面，留边会被「重画」一部分'
         : '<b>怎么用</b> · 按住照片，把要去掉的东西整个涂住'));
@@ -33444,7 +33857,23 @@ const IP={
     try{ buildPanel(true); }catch(err){}
     render(); this.syncHud(true); this.paintVis();
   },
+  /* v2.2.12 · 消除笔双指缩放开始时，把第一指刚落下的那笔整笔取消（不落盘、不提示） */
+  cancelStrokeForPinch(){
+    const d=this.drag; if(!d) return;
+    if(this.frame){ try{ cancelAnimationFrame(this.frame); }catch(e){} this.frame=0; }
+    try{
+      if(d.c&&d.c.strokes){ const i=d.c.strokes.indexOf(d.st); if(i>=0) d.c.strokes.splice(i,1); }
+    }catch(e){}
+    this.drag=null; maskDrag=null; bokDrag=null; elDrag=null;
+    try{ if(this.hud){ this.hud.style.opacity='1'; } }catch(e){}
+    try{ this.rebuild(d.kind,d.idx,true); }catch(e){}
+    try{ if(d.kind==='fx'&&drawMode==='brush5'){ /* 保留上一次的消除结果，不因误触清掉 */ } }catch(e){}
+    try{ syncUI(); }catch(e){}
+    try{ this.rangeKey=''; this.syncHud(true); this.paintVis(); }catch(e){}
+    render();
+  },
   undo(){
+    if(typeof drawMode==='string'&&drawMode==='brush5'&&typeof healUndoAction==='function'&&healUndoAction()) return;
     const c=this.cfg(); if(!c||!c.strokes.length){ toast('还没有笔迹可撤销'); return; }
     mutate(()=>{ c.strokes.pop(); this.rebuild(c.kind,c.idx,true); });
     /* 2.0.6 · 消除笔撤销后不能再挂着上一份生成结果：那会变成
@@ -33924,12 +34353,21 @@ function buildBokeh(p){
     {id:'person',name:'人物',off},{id:'object',name:'物品',off}],
     bk.mode||'auto',id=>mutate(()=>{state.bokeh.mode=id;buildPanel(true);})));
   head.append(modeRow);
-  const go=document.createElement('button'); go.className='btn accent'+(off?' off':'');
+  const nativeOK=!!nativeMaskBridge();
+  const go=document.createElement('button'); go.className='btn accent'+(off&&!nativeOK?' off':'');
   go.style.cssText='width:100%;padding:11px;margin:8px 0 6px;font-size:12.5px';
-  go.textContent=mlOn?'✦ 用 AI 人像蒙版驱动背景虚化':'✦ 一键检测主体并虚化背景';
-  if(off){ go.setAttribute('aria-disabled','true'); go.title=off; go.onclick=()=>toast(off); }
-  else go.onclick=()=>{ if(mlOn) MLSeg.driveBokeh(); else detectSubject(bk.mode||'auto'); };
-  head.append(go);
+  go.textContent=nativeOK?'✦ 一键虚化背景 · 系统人像分割（iOS）'
+    :(mlOn?'✦ 用 AI 人像蒙版驱动背景虚化':'✦ 一键检测主体并虚化背景');
+  if(nativeOK){
+    go.onclick=()=>requestNativeMask();
+    const nb=button(NATIVE_MASK.ready?'↻ 重新分割人像（iOS 系统）':'◎ 人像分割（iOS 系统 Vision）',()=>requestNativeMask());
+    nb.style.cssText='width:100%;padding:10px;margin:0 0 8px;font-size:12px';
+    head.append(go,nb);
+  } else {
+    if(off){ go.setAttribute('aria-disabled','true'); go.title=off; go.onclick=()=>toast(off); }
+    else go.onclick=()=>{ if(mlOn) MLSeg.driveBokeh(); else detectSubject(bk.mode||'auto'); };
+    head.append(go);
+  }
   const sw=document.createElement('div'); sw.className='row';
   sw.append(chipRow([{id:'on',name:'● 已开启'},{id:'off',name:'○ 关闭'}],
     bk.on?'on':'off',id=>mutate(()=>{state.bokeh.on=id==='on';buildPanel(true);})));
@@ -34007,8 +34445,8 @@ function buildBokeh(p){
   pv.append(hint('<span style="color:#7ba7ff">蓝色</span>＝保持清晰的主体，<span style="color:#4a7fb5">蓝紫</span>＝会被虚化的背景；虚线是主体框。'));
   pv.append(bokPreviewCanvas());
   const prow=document.createElement('div'); prow.className='row'; prow.style.marginTop='7px';
-  const reBtn=button('↻ 重新检测',()=>detectSubject(bk.mode||'auto'));
-  if(!AUTO_BOKEH_ON){
+  const reBtn=button('↻ 重新检测',()=>nativeMaskBridge()?requestNativeMask():detectSubject(bk.mode||'auto'));
+  if(!AUTO_BOKEH_ON&&!nativeMaskBridge()){
     reBtn.classList.add('off'); reBtn.setAttribute('aria-disabled','true');
     reBtn.title=OFF_HINT_BOKEH; reBtn.onclick=()=>toast(OFF_HINT_BOKEH);
   }

@@ -235,6 +235,16 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
             CloudSync.shared.handle(body, web: web)
         case "liveNote":
             alert("导出提示", (body["msg"] as? String) ?? "")
+        case "hotUpdateCheck":
+            HotUpdate.checkInBackground { [weak self] _ in
+                DispatchQueue.main.async { self?.offerHotUpdate() }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in
+                guard let self = self else { return }
+                if HotUpdate.pendingPage() == nil && self.presentedViewController == nil {
+                    self.alert("已是最新版本", "当前页面已经是线上最新版本，无需再下载。")
+                }
+            }
         case "segmentPerson":
             let mid = (body["id"] as? String) ?? "0"
             guard let b64 = body["b64"] as? String else {
