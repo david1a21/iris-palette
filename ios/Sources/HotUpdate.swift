@@ -5,8 +5,47 @@ import CryptoKit
 /// current/ = 用户点头过的页面，启动就加载它；pending/ = 下载好但没确认的页面，只询问，绝不擅自替换。
 enum HotUpdate {
 
-    static let manifestURL = URL(string: "https://raw.githubusercontent.com/david1a21/iris-palette/main/web/hot-update.json")!
-    static let fallbackPageURL = URL(string: "https://raw.githubusercontent.com/david1a21/iris-palette/main/web/index.html")!
+    // 国内网络优先走 Cloudflare Pages 与 jsDelivr，raw.githubusercontent.com 仅在最后兜底
+    static let manifestURLs: [URL] = [
+        URL(string: "https://irisplus.pages.dev/hot-update.json")!,
+        URL(string: "https://fastly.jsdelivr.net/gh/david1a21/iris-palette@main/web/hot-update.json")!,
+        URL(string: "https://gcore.jsdelivr.net/gh/david1a21/iris-palette@main/web/hot-update.json")!,
+        URL(string: "https://raw.githubusercontent.com/david1a21/iris-palette/main/web/hot-update.json")!
+    ]
+    static let fallbackPageURLs: [URL] = [
+        URL(string: "https://irisplus.pages.dev/")!,
+        URL(string: "https://fastly.jsdelivr.net/gh/david1a21/iris-palette@main/web/index.html")!,
+        URL(string: "https://gcore.jsdelivr.net/gh/david1a21/iris-palette@main/web/index.html")!,
+        URL(string: "https://raw.githubusercontent.com/david1a21/iris-palette/main/web/index.html")!
+    ]
+
+    /// 同步拉取（仅在工作线程调用），单个源最多等 12 秒
+    private static func fetchSync(_ url: URL, timeout: TimeInterval = 12) -> Data? {
+        var req = URLRequest(url: url)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.timeoutInterval = timeout
+        let sem = DispatchSemaphore(value: 0)
+        var out: Data?
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            if let http = resp as? HTTPURLResponse, http.statusCode != 200 { out = nil }
+            else { out = data }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + timeout + 2)
+        return out
+    }
+
+    private static func fetchManifest() -> [String: Any]? {
+        for u in manifestURLs {
+            if let data = fetchSync(u),
+               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               dict["sha256"] is String {
+                NSLog("[hot-update] 清单来自 %@", u.host ?? "")
+                return dict
+            }
+        }
+        return nil
+    }
 
     private static var rootDir: URL? {
         guard let base = FileManager.default.urls(for: .applicationSupportDirectory,
@@ -139,11 +178,8 @@ enum HotUpdate {
     /// 后台检查：只负责把新版下到 pending，换不换由用户决定；
     /// 下载成功后回调（主线程），交给外壳弹窗。
     static func checkInBackground(completion: ((String) -> Void)? = nil) {
-        var request = URLRequest(url: manifestURL)
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        URLSession.shared.dataTask(with: request) { data, _, _ in
-            guard let data = data,
-                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        DispatchQueue.global(qos: .utility).async {
+            guard let dict = fetchManifest(),
                   let expected = dict["sha256"] as? String else { return }
             let version = dict["version"] as? String ?? ""
 
@@ -166,25 +202,31 @@ enum HotUpdate {
                 return
             }
 
-            let pageURL = (dict["url"] as? String).flatMap(URL.init(string:)) ?? fallbackPageURL
-            var pageRequest = URLRequest(url: pageURL)
-            pageRequest.cachePolicy = .reloadIgnoringLocalCacheData
-            URLSession.shared.dataTask(with: pageRequest) { data, _, _ in
-                guard let pageData = data, sha256(pageData) == expected,
-                      let dir = pendingDir else { return }
-                do {
-                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                    try pageData.write(to: dir.appendingPathComponent("index.html"), options: .atomic)
-                    let meta: [String: Any] = ["version": version, "sha256": expected, "size": pageData.count]
-                    if let metaData = try? JSONSerialization.data(withJSONObject: meta) {
-                        try metaData.write(to: dir.appendingPathComponent("meta.json"), options: .atomic)
-                    }
-                    NSLog("[hot-update] 已下载 %@，等待用户确认", version)
-                    DispatchQueue.main.async { completion?(version) }
-                } catch {
-                    NSLog("[hot-update] 落盘失败：%@", error.localizedDescription)
+            // 页面按 订单url → Pages → jsDelivr → raw 依次尝试，校验 sha256 通过才落盘
+            var candidates: [URL] = []
+            if let s = dict["url"] as? String, let u = URL(string: s) { candidates.append(u) }
+            candidates.append(contentsOf: fallbackPageURLs)
+            var pageData: Data?
+            for u in candidates {
+                if let d = fetchSync(u, timeout: 25), sha256(d) == expected {
+                    pageData = d
+                    NSLog("[hot-update] 页面来自 %@", u.host ?? "")
+                    break
                 }
-            }.resume()
-        }.resume()
+            }
+            guard let pageData = pageData, let dir = pendingDir else { return }
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try pageData.write(to: dir.appendingPathComponent("index.html"), options: .atomic)
+                let meta: [String: Any] = ["version": version, "sha256": expected, "size": pageData.count]
+                if let metaData = try? JSONSerialization.data(withJSONObject: meta) {
+                    try metaData.write(to: dir.appendingPathComponent("meta.json"), options: .atomic)
+                }
+                NSLog("[hot-update] 已下载 %@，等待用户确认", version)
+                DispatchQueue.main.async { completion?(version) }
+            } catch {
+                NSLog("[hot-update] 落盘失败：%@", error.localizedDescription)
+            }
+        }
     }
 }
