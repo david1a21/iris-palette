@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.19">
+<meta name="iris-version" content="2.2.20">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -13583,36 +13583,19 @@ const FX_CODE = (()=>{ let s=''; for(let k=0;k<6;k++) s+=`
         vec2 qv=(floor(uv/cell)+0.5)*cell;
         fxc=src(qv);
       } else if (ft<2.5) {
-        vec2 rd=vec2(0.0035+0.024*fp.x, (0.0035+0.024*fp.x)*ar);
-        vec3 a=vec3(0.0);
-        a+=src(uv)*0.196;
-        a+=src(uv+vec2(rd.x,0.0))*0.121+src(uv-vec2(rd.x,0.0))*0.121;
-        a+=src(uv+vec2(0.0,rd.y))*0.121+src(uv-vec2(0.0,rd.y))*0.121;
-        a+=src(uv+vec2(rd.x,rd.y))*0.075+src(uv-vec2(rd.x,rd.y))*0.075;
-        a+=src(uv+vec2(rd.x,-rd.y))*0.075+src(uv+vec2(-rd.x,rd.y))*0.075;
-        a+=src(uv+vec2(rd.x*2.0,0.0))*0.025+src(uv-vec2(rd.x*2.0,0.0))*0.025;
-        fxc=a;
+        /* 2.2.20 · 柔焦：真高斯模糊（预卷积高斯层按强度连续插值） */
+        float gs=0.0035+0.0235*clamp(fp.x,0.0,1.0);
+        fxc=srcGauss(uv,gs);
       } else if (ft<3.5) {
-        /* 标准动态模糊：沿单一方向做等权线性积分（box kernel），
-           首尾轻微羽化避免硬边，不再是中心对称的「斜向柔焦」 */
+        /* 2.2.20 · 标准动态模糊：33 段沿方向密集线性积分，
+           采样自预滤波层，长拖影平滑连续、无分段重影 */
         float L=0.012+0.085*clamp(fp.x,0.0,1.0);
-        vec2 dir=vec2(cos(fp.y),sin(fp.y))*vec2(L,L*ar);
-        vec3 a=vec3(0.0); float wsum=0.0;
-        for(int bi=0;bi<15;bi++){
-          float tt=float(bi)/14.0-0.5;
-          float w=1.0-0.45*smoothstep(0.34,0.5,abs(tt));
-          a+=src(uv+dir*tt*2.0)*w; wsum+=w;
-        }
-        fxc=a/max(wsum,0.001);
+        vec2 dr=vec2(cos(fp.y),sin(fp.y)*ar)*L*2.0;
+        fxc=blurLine(uv,dr);
       } else {
-        vec2 v=(uv-fg.xy)*(0.4+3.2*fp.x);
-        vec3 a=vec3(0.0);
-        a+=src(uv)*0.18;
-        a+=src(uv-v*0.06)*0.16+src(uv-v*0.12)*0.15;
-        a+=src(uv-v*0.18)*0.13+src(uv-v*0.24)*0.12;
-        a+=src(uv-v*0.30)*0.10+src(uv-v*0.36)*0.09;
-        a+=src(uv-v*0.42)*0.07;
-        fxc=a;
+        /* 2.2.20 · 径向缩放：33 段由当前点朝中心密集积分 */
+        float rs=(0.4+3.2*clamp(fp.x,0.0,1.0))*0.72;
+        fxc=blurRadial(uv,fg.xy,rs);
       }
       orig=mix(orig,fxc,clamp(fm,0.0,1.0));
     }
@@ -13725,6 +13708,8 @@ uniform float u_lfOn, u_lfFocus, u_lfAperture, u_lfBokeh, u_lfParallax,
   u_lfLightAngle, u_lfLightAmt, u_lfDepth;
 /* 背景虚化：主体软 matte + 方向无关的圆盘散景 */
 uniform sampler2D u_subject;
+uniform sampler2D u_blurS, u_blurM, u_blurL;
+uniform float u_blurOk;
 uniform float u_bokOn, u_bokStrength, u_bokRadius, u_bokFeather, u_bokInvert, u_bokProtect;
 uniform float u_bokType, u_bokAngle;
 
@@ -13803,6 +13788,47 @@ vec2 mapSrc(vec2 uv){
   return mix(u_crop.xy, u_crop.zw, clamp(r+0.5,0.0,1.0));
 }
 vec3 src(vec2 uv){ return texture2D(u_image, mapSrc(uv)).rgb; }
+
+/* 2.2.20 · 真高斯 / 真动态模糊：
+   u_blurS/M/L 是原图经三次盒式卷积（中心极限逼近高斯）预计算的
+   三个不同半径的模糊层，颜色与 mapSrc 完全对齐；按目标 sigma 在
+   三层之间连续混合，避免单 pass 稀疏采样产生的重影与颗粒。
+   srcSoft 用最小模糊层做采样前滤波，再对运动/径向/散景做密集积分，
+   消除 12~15 次稀疏采样留下的阶梯状拖影。 */
+vec3 srcSoft(vec2 uv){
+  if(u_blurOk<0.5) return src(uv);
+  return texture2D(u_blurS, mapSrc(uv)).rgb;
+}
+vec3 srcGauss(vec2 uv, float sig){
+  if(u_blurOk<0.5) return src(uv);
+  vec2 t=mapSrc(uv);
+  float sx=max(fitScale().x,0.05);
+  float s=sig/sx;
+  vec3 cS=texture2D(u_blurS,t).rgb;
+  vec3 cM=texture2D(u_blurM,t).rgb;
+  vec3 cL=texture2D(u_blurL,t).rgb;
+  if(s<0.0068) return mix(src(uv),cS,clamp(s/0.0068,0.0,1.0));
+  if(s<0.0205) return mix(cS,cM,clamp((s-0.0068)/(0.0205-0.0068),0.0,1.0));
+  if(s<0.0498) return mix(cM,cL,clamp((s-0.0205)/(0.0498-0.0205),0.0,1.0));
+  return cL;
+}
+vec3 blurLine(vec2 uv, vec2 delta){
+  vec3 a=vec3(0.0);
+  for(int bi=0;bi<33;bi++){
+    float t=float(bi)/32.0-0.5;
+    a+=srcSoft(uv+delta*t);
+  }
+  return a/33.0;
+}
+vec3 blurRadial(vec2 uv, vec2 ctr, float amt){
+  vec3 a=vec3(0.0);
+  vec2 v=uv-ctr;
+  for(int bi=0;bi<33;bi++){
+    float t=float(bi)/32.0;
+    a+=srcSoft(uv-v*amt*t);
+  }
+  return a/33.0;
+}
 
 vec3 lutSample(float r, float g, float b){
   float N = u_lutSize;
@@ -13996,19 +14022,19 @@ vec3 lfRefocus(vec2 uv, vec3 c, float coc){
   if(coc<0.004) return c;
   vec2 px=1.0/max(u_outSize,vec2(2.0));
   float rad=coc*30.0;
-  vec3 acc=c; float wsum=1.0;
-  for(int i=0;i<12;i++){
+  vec3 acc=vec3(0.0); float wsum=0.0;
+  for(int i=0;i<25;i++){
     float fi=float(i);
     float a=fi*2.39996323;
-    float rr=sqrt((fi+0.5)/12.0)*rad;
+    float rr=sqrt((fi+0.5)/25.0)*rad;
     vec2 o=vec2(cos(a),sin(a))*rr*px;
-    vec3 sm=src(uv+o);
-    /* 高光加权 → 焦外光斑（bokeh），暗部不额外提亮 */
+    /* 2.2.20：25 点 + 预滤波采样，焦外光斑平滑无颗粒 */
+    vec3 sm=srcSoft(uv+o);
     float br=smoothstep(0.60,0.98,luma(sm));
     float w=1.0+u_lfBokeh*br*2.4;
     acc+=sm*w; wsum+=w;
   }
-  return acc/wsum;
+  return acc/max(wsum,0.001);
 }
 vec3 applyLightField(vec2 uv, vec2 p, vec3 c){
   float d=lfDepthAt(uv,p);
@@ -14106,33 +14132,15 @@ vec3 brushSample(vec2 uv, vec2 p, float t, vec2 ctr){
     vec2 qv=(floor(uv/cell)+0.5)*cell;
     return src(qv);
   } else if(t<2.5){
-    vec2 rd=vec2(0.020,0.020*ar);
-    vec3 a=src(uv)*0.196;
-    a+=src(uv+vec2(rd.x,0.0))*0.121+src(uv-vec2(rd.x,0.0))*0.121;
-    a+=src(uv+vec2(0.0,rd.y))*0.121+src(uv-vec2(0.0,rd.y))*0.121;
-    a+=src(uv+vec2(rd.x,rd.y))*0.075+src(uv-vec2(rd.x,rd.y))*0.075;
-    a+=src(uv+vec2(rd.x,-rd.y))*0.075+src(uv+vec2(-rd.x,rd.y))*0.075;
-    a+=src(uv+vec2(rd.x*2.0,0.0))*0.025+src(uv-vec2(rd.x*2.0,0.0))*0.025;
-    return a;
+    /* 2.2.20 · 柔焦涂抹：真高斯模糊 */
+    return srcGauss(uv,0.0185);
   } else if(t<3.5){
-    /* 标准动态模糊：沿笔画方向等权积分；u_brushDir 由 JS 按最后一笔
-       的手势方向计算，长度随强度变化 —— 拖得越用力、影子越长 */
-    vec2 dir=u_brushDir;
-    vec3 a=vec3(0.0); float wsum=0.0;
-    for(int bi=0;bi<15;bi++){
-      float tt=float(bi)/14.0-0.5;
-      float w=1.0-0.45*smoothstep(0.34,0.5,abs(tt));
-      a+=src(uv+dir*tt*2.0)*w; wsum+=w;
-    }
-    return a/max(wsum,0.001);
+    /* 2.2.20 · 动态涂抹：沿笔画方向 33 段连续积分 */
+    return blurLine(uv,u_brushDir*2.0);
   } else if(t<4.5) {
-    vec2 v=(p-ctr)*3.6;
-    vec3 a=src(uv)*0.18;
-    a+=src(uv-v*0.06)*0.16+src(uv-v*0.12)*0.15;
-    a+=src(uv-v*0.18)*0.13+src(uv-v*0.24)*0.12;
-    a+=src(uv-v*0.30)*0.10+src(uv-v*0.36)*0.09;
-    a+=src(uv-v*0.42)*0.07;
-    return a;
+    /* 2.2.20 · 径向涂抹：33 段朝笔画起点密集积分 */
+    vec2 v=(p-ctr)*1.35;
+    return blurRadial(uv,uv-v,1.0);
   } else {
     /* v1.0.33 · 消除（涂抹笔）
        CPU 侧按 TELEA 的「由边界向内 + 距离加权」与 exemplar PatchMatch 的
@@ -14238,62 +14246,54 @@ vec3 applySubjectBlur(vec2 uv, vec2 p, vec3 base){
   float ar=u_outSize.x/max(u_outSize.y,1.0);
   float R=(0.004+0.055*u_bokRadius)*amt;
   float ang=radians(u_bokAngle), ca=cos(ang), sa=sin(ang);
-  vec2 dir=vec2(ca,sa);
-  vec3 a=vec3(0.0); float w=0.0;
+  vec3 res=base;
+  float wsum=0.0;
 
   if(u_bokType<0.5){
-    /* 0 · 圆盘散景：黄金角 12 抽样，中心略加权 */
-    for(int bi=0;bi<12;bi++){
-      float fi=float(bi), t=fi*2.399963, rr=sqrt((fi+0.5)/12.0);
+    /* 0 · 圆盘散景：33 点黄金角圆盘积分 + 最小模糊层预滤波 */
+    vec3 a=vec3(0.0);
+    for(int bi=0;bi<33;bi++){
+      float fi=float(bi), t=fi*2.399963, rr=sqrt((fi+0.5)/33.0);
       vec2 d=vec2(cos(t),sin(t)*ar)*R*rr;
       float ww=1.0+0.55*(1.0-rr);
-      a+=src(uv+d)*ww; w+=ww;
+      a+=srcSoft(uv+d)*ww; wsum+=ww;
     }
+    res=a/max(wsum,0.001);
   } else if(u_bokType<1.5){
-    /* 1 · 柔和高斯：小半径双环 + 原点权重，边缘最干净 */
-    for(int bi=0;bi<12;bi++){
-      float fi=float(bi), t=fi*2.399963, rr=sqrt((fi+0.5)/12.0);
-      vec2 d=vec2(cos(t),sin(t)*ar)*R*0.58*rr;
-      float ww=exp(-rr*rr*2.4);
-      a+=src(uv+d)*ww; w+=ww;
-    }
-    a+=base*2.4; w+=2.4;
+    /* 1 · 柔和高斯：真高斯卷积（三层预模糊按 sigma 连续插值） */
+    res=srcGauss(uv,R*0.62);
   } else if(u_bokType<2.5){
-    /* 2 · 光斑散景：亮部形成更明显的光斑，不是简单平均 */
-    for(int bi=0;bi<12;bi++){
-      float fi=float(bi), t=fi*2.399963, rr=sqrt((fi+0.5)/12.0);
+    /* 2 · 光斑散景：33 点圆盘 + 高光加权，亮部更突出 */
+    vec3 a=vec3(0.0);
+    for(int bi=0;bi<33;bi++){
+      float fi=float(bi), t=fi*2.399963, rr=sqrt((fi+0.5)/33.0);
       vec2 d=vec2(cos(t),sin(t)*ar)*R*rr;
-      vec3 c=src(uv+d);
+      vec3 c=srcSoft(uv+d);
       float br=max(max(c.r,c.g),c.b);
       float hl=max(br-0.55,0.0);
       float ww=1.0+hl*hl*9.0;
-      a+=c*ww; w+=ww;
+      a+=c*ww; wsum+=ww;
     }
+    res=a/max(wsum,0.001);
   } else if(u_bokType<3.5){
-    /* 3 · 动态拖影：沿指定方向做等权线性积分（标准 motion blur） */
-    for(int bi=0;bi<12;bi++){
-      float t=float(bi)/11.0*2.0-1.0;
-      vec2 d=dir*R*1.7*t;
-      a+=src(uv+d); w+=1.0;
-    }
+    /* 3 · 动态拖影：33 段沿指定方向真实线性积分 */
+    res=blurLine(uv,vec2(ca,sa*ar)*R*3.4);
   } else if(u_bokType<4.5){
-    /* 4 · 径向缩放：由画面中心向外拉出zoom blur */
-    vec2 v=uv-vec2(0.5);
-    for(int bi=0;bi<12;bi++){
-      float t=float(bi)/11.0;
-      a+=src(uv-v*R*6.5*t); w+=1.0;
-    }
+    /* 4 · 径向缩放：33 段由画面中心向外积分 */
+    res=blurRadial(uv,vec2(0.5),R*6.5);
   } else {
-    /* 5 · 旋转旋焦：绕画面中心按小角度旋转抽样 */
-    vec2 v=uv-vec2(0.5);
-    for(int bi=0;bi<12;bi++){
-      float t=float(bi)/11.0*2.0-1.0;
-      float q=t*R*9.0, cq=cos(q), sq=sin(q);
-      vec2 d=vec2(v.x*(cq-1.0)-v.y*sq, v.x*sq+v.y*(cq-1.0));
-      a+=src(uv+d); w+=1.0;
+    /* 5 · 旋转旋焦：33 段绕中心旋转积分（按宽高比校正） */
+    vec3 a=vec3(0.0);
+    vec2 q0=vec2((uv.x-0.5)*ar,uv.y-0.5);
+    for(int bi=0;bi<33;bi++){
+      float t=float(bi)/32.0-0.5;
+      float q=t*R*18.0, cq=cos(q), sq=sin(q);
+      vec2 qr=vec2(q0.x*cq-q0.y*sq,q0.x*sq+q0.y*cq);
+      a+=srcSoft(vec2(0.5+qr.x/ar,0.5+qr.y));
     }
+    res=a/33.0;
   }
-  return mix(base,a/max(w,0.001),amt);
+  return mix(base,res,amt);
 }
 float curveEval(float x){
   float y0=0.0,y1=1.0,f=0.0;
@@ -14495,6 +14495,23 @@ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
 gl.uniform1i(gl.getUniformLocation(prog,'u_image'),0);
+
+/* 2.2.20 · 真高斯预模糊层：三张 512px 级的原图模糊纹理，绑定到 12/13/14 号纹理单元 */
+let blurAvail=false;
+try{ blurAvail=(gl.getParameter(0x8872)>=15); }catch(e){}
+const BLUR_LEVELS=[0.0068,0.0205,0.0498];
+let blurTex=[null,null,null];
+for(let bi=0;bi<3;bi++){
+  const bt=gl.createTexture(); blurTex[bi]=bt;
+  gl.bindTexture(gl.TEXTURE_2D,bt);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
+  if(blurAvail) gl.uniform1i(gl.getUniformLocation(prog,'u_'+['blurS','blurM','blurL'][bi]),12+bi);
+}
+gl.activeTexture(gl.TEXTURE0);
 
 /* LUT 纹理：unit 1，默认 1×1 中性灰占位 */
 let lutTex=gl.createTexture(), lutSize=0, lutName='';
@@ -16907,6 +16924,7 @@ function setUniforms(o){
   if(healFieldAvailable) u1i('u_healField',10);
   /* 光场层 / 背景虚化 */
   const lf=state.lf||{}, bk=state.bokeh||{};
+  u1('u_blurOk',(blurAvail&&BLUR_ST.ready)?1:0);
   u1('u_bokOn',(bk.on&&BOK.ready)?1:0);
   u1('u_bokStrength',clamp(bk.strength===undefined?.78:bk.strength,0,1));
   u1('u_bokRadius',clamp(bk.radius===undefined?.62:bk.radius,0,1));
@@ -16946,12 +16964,124 @@ function setUniforms(o){
   u1('u_zonePrevOpacity',clamp(zoneUI.opacity,0,1));
   u1('u_zonePrevChannel',({all:0,skin:1,sky:2,bg:3,hi:4})[zoneUI.channel]||0);
 }
+/* 2.2.20 · 生成三层真高斯预模糊纹理：
+   源图先缩到 512px 长边，再三轮可分离盒式卷积（横向+纵向）——
+   三轮盒式卷积在中心极限下逼近高斯核，且每轮 O(N)，无稀疏采样阶梯。
+   仍然只依赖 2D canvas + texImage2D，iOS WebView / 桌面浏览器通用。 */
+const BLUR_ST={
+  src:null,tw:0,th:0,full:false,at:0,ready:false,
+  canvas:null,ctx:null,tmp:null
+};
+function blurBoxH(src,dst,w,h,r){
+  const win=2*r+1, stride=w*4;
+  for(let y=0;y<h;y++){
+    const row=y*stride;
+    let sr=0,sg=0,sb=0,sa=0;
+    for(let k=-r;k<=r;k++){
+      const xx=Math.min(w-1,Math.max(0,k))*4+row;
+      sr+=src[xx]; sg+=src[xx+1]; sb+=src[xx+2]; sa+=src[xx+3];
+    }
+    for(let x=0;x<w;x++){
+      const o=row+x*4;
+      dst[o]=sr/win; dst[o+1]=sg/win; dst[o+2]=sb/win; dst[o+3]=sa/win;
+      const xa=Math.min(w-1,x+r+1)*4+row, xb=Math.max(0,x-r)*4+row;
+      sr+=src[xa]-src[xb]; sg+=src[xa+1]-src[xb+1];
+      sb+=src[xa+2]-src[xb+2]; sa+=src[xa+3]-src[xb+3];
+    }
+  }
+}
+function blurBoxV(src,dst,w,h,r){
+  const win=2*r+1, stride=w*4;
+  for(let x=0;x<w;x++){
+    const col=x*4;
+    let sr=0,sg=0,sb=0,sa=0;
+    for(let k=-r;k<=r;k++){
+      const yy=Math.min(h-1,Math.max(0,k))*stride+col;
+      sr+=src[yy]; sg+=src[yy+1]; sb+=src[yy+2]; sa+=src[yy+3];
+    }
+    for(let y=0;y<h;y++){
+      const o=y*stride+col;
+      dst[o]=sr/win; dst[o+1]=sg/win; dst[o+2]=sb/win; dst[o+3]=sa/win;
+      const ya=Math.min(h-1,y+r+1)*stride+col, yb=Math.max(0,y-r)*stride+col;
+      sr+=src[ya]-src[yb]; sg+=src[ya+1]-src[yb+1];
+      sb+=src[ya+2]-src[yb+2]; sa+=src[ya+3]-src[yb+3];
+    }
+  }
+}
+function blurSrcDims(src){
+  let w=src.videoWidth||src.naturalWidth||src.width||0;
+  let h=src.videoHeight||src.naturalHeight||src.height||0;
+  if(!w||!h){ w=LIVE.texW||1; h=LIVE.texH||1; }
+  return [w,h];
+}
+function needsBlurTex(o){
+  if(!blurAvail) return false;
+  if(state.bokeh&&state.bokeh.on&&BOK.ready) return true;
+  if(!o.noFx&&(state.fxRegions||[]).some(r=>r&&r.on!==false&&r.type>=2)) return true;
+  if(!o.noFx&&(state.brushStrokes||[]).some(st=>st.type>=2&&st.type<=4)) return true;
+  return false;
+}
+function updateBlurTextures(){
+  if(!blurAvail) return;
+  const now=performance.now();
+  let src=null, live=false;
+  if(typeof CAM!=='undefined'&&CAM.on&&CAM.uploadSrc){
+    src=CAM.uploadSrc; live=!CAM.frozen;
+  } else if(LIVE.playing&&LIVE.video&&LIVE.video.readyState>=2&&LIVE.video.videoWidth){
+    src=LIVE.video; live=true;
+  } else {
+    src=(LIVE.fullTexActive&&LIVE.fullSource)?LIVE.fullSource:LIVE.texSource;
+  }
+  if(!src) return;
+  const same=BLUR_ST.src===src&&BLUR_ST.full===LIVE.fullTexActive&&
+    BLUR_ST.tw===LIVE.texW&&BLUR_ST.th===LIVE.texH;
+  if(same&&BLUR_ST.ready&&(!live||now-BLUR_ST.at<140)) return;
+  const [sw,sh]=blurSrcDims(src);
+  if(sw<2||sh<2) return;
+  const W=512, H=Math.max(2,Math.round(W*sh/sw));
+  if(!BLUR_ST.canvas){
+    BLUR_ST.canvas=document.createElement('canvas');
+    BLUR_ST.ctx=BLUR_ST.canvas.getContext('2d',{willReadFrequently:true});
+  }
+  const cv=BLUR_ST.canvas;
+  if(cv.width!==W||cv.height!==H){ cv.width=W; cv.height=H; }
+  const ctx=BLUR_ST.ctx;
+  ctx.clearRect(0,0,W,H);
+  ctx.imageSmoothingEnabled=true;
+  if('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality='high';
+  try{
+    ctx.drawImage(src,0,0,W,H);
+    const base=ctx.getImageData(0,0,W,H).data;
+    const tmp=new Uint8ClampedArray(base.length);
+    for(let lv=0;lv<3;lv++){
+      const arr=new Uint8ClampedArray(base);
+      const r=Math.max(1,Math.round(BLUR_LEVELS[lv]*W-0.5));
+      for(let it=0;it<3;it++){
+        blurBoxH(arr,tmp,W,H,r);
+        blurBoxV(tmp,arr,W,H,r);
+      }
+      gl.activeTexture(gl.TEXTURE12+lv);
+      gl.bindTexture(gl.TEXTURE_2D,blurTex[lv]);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,arr);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    BLUR_ST.src=src; BLUR_ST.tw=LIVE.texW; BLUR_ST.th=LIVE.texH;
+    BLUR_ST.full=LIVE.fullTexActive; BLUR_ST.at=now; BLUR_ST.ready=true;
+  }catch(e){
+    gl.activeTexture(gl.TEXTURE0);
+    BLUR_ST.ready=false;
+  }
+}
 function bindTextures(){
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tex);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,lutTex);
   for(let i=0;i<4;i++){ gl.activeTexture(gl.TEXTURE2+i); gl.bindTexture(gl.TEXTURE_2D,brushTex[i]); }
   gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D,SEM.tex);
   gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D,BOK.tex);
+  if(blurAvail){
+    for(let bi=0;bi<3;bi++){ gl.activeTexture(gl.TEXTURE12+bi); gl.bindTexture(gl.TEXTURE_2D,blurTex[bi]); }
+  }
   if(healFieldAvailable){
     gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D,healFieldTex);
   }
@@ -16980,6 +17110,7 @@ function draw(w,h,opts={}){
   }
   gl.viewport(0,0,w,h);
   gl.useProgram(prog);
+  if(needsBlurTex(o)) updateBlurTextures();
   rebuildBrushTextures(!!o.noFx);
   bindTextures();
   setUniforms(o);
@@ -23055,7 +23186,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.19';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.20';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
