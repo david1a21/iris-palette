@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.8">
+<meta name="iris-version" content="2.2.9">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -9077,6 +9077,29 @@ body>.as-card .as-actions button{
 body>.as-card .as-actions button.primary{background:#4b9dff!important;color:#fff!important;border-color:transparent!important}
 body>.as-card .as-actions button.primary:hover{background:#4b9dff!important;color:#fff!important}
 body>.as-card .as-link{color:#9a9aa3!important;font-size:11.5px!important;margin-top:12px!important}
+
+/* 页面内更新横幅 */
+.upd-banner{
+  position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 68px);
+  transform:translateX(-50%);z-index:90;
+  display:flex;align-items:center;gap:10px;
+  width:min(440px,calc(100vw - 24px));box-sizing:border-box;
+  padding:10px 10px 10px 14px;border-radius:18px;
+  background:#1b1b20;border:1px solid rgba(120,180,255,.35);
+  box-shadow:0 18px 48px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.04) inset;
+  color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;
+  animation:ubIn .42s cubic-bezier(.34,1.56,.64,1) backwards;
+}
+@keyframes ubIn{from{opacity:0;transform:translateX(-50%) translateY(-14px) scale(.95)}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}
+.upd-banner .ub-dot{width:8px;height:8px;border-radius:50%;background:#4b9dff;flex:0 0 auto;box-shadow:0 0 0 4px rgba(75,157,255,.18)}
+.upd-banner .ub-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.upd-banner .ub-tx b{font-size:13px;font-weight:650;letter-spacing:.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upd-banner .ub-tx small{font-size:10.5px;color:#9a9aa3}
+.upd-banner .ub-go{flex:0 0 auto;border:0;border-radius:999px;background:#4b9dff;color:#fff;
+  font-size:12px;font-weight:650;padding:8px 14px;cursor:pointer}
+.upd-banner .ub-go:active{transform:scale(.94)}
+.upd-banner .ub-x{flex:0 0 auto;width:26px;height:26px;border-radius:50%;border:0;background:rgba(255,255,255,.07);
+  color:#9a9aa3;font-size:15px;line-height:1;cursor:pointer}
 </style>
 <script>
 /* ============================================================
@@ -21971,7 +21994,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.8';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.9';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -22497,6 +22520,37 @@ async function irisApplyRemoteUpdate(btn){
     toast('更新失败：'+irisErrMsg(e));
   }
 }
+/* 页面内热更新提示：原生外壳的自动检查走 raw.githubusercontent，国内常不通；
+   这里在页面启动后静默走 raw→Pages 镜像检查一次，有新版就弹横幅，一键更新。 */
+function irisShowUpdateBanner(ver){
+  if(document.getElementById('updBanner')) return;
+  const el=document.createElement('div');
+  el.id='updBanner'; el.className='upd-banner';
+  el.innerHTML='<span class="ub-dot"></span>'
+    +'<div class="ub-tx"><b>发现新版本 '+ver+'</b><small>无需重装 · 一键热更新</small></div>'
+    +'<button type="button" class="ub-go">立即更新</button>'
+    +'<button type="button" class="ub-x" aria-label="关闭">×</button>';
+  document.body.appendChild(el);
+  el.querySelector('.ub-go').onclick=()=>{
+    const b=el.querySelector('.ub-go');
+    if(!IRIS_UPD_LAST) IRIS_UPD_LAST={remote:ver};
+    else if(!IRIS_UPD_LAST.remote) IRIS_UPD_LAST.remote=ver;
+    irisApplyRemoteUpdate(b);
+  };
+  el.querySelector('.ub-x').onclick=()=>{
+    el.remove();
+    try{ sessionStorage.setItem('iris_upd_skip',ver); }catch(e){}
+  };
+}
+setTimeout(()=>{
+  try{ if(sessionStorage.getItem('iris_upd_skip')===IRIS_VERSION) return; }catch(e){}
+  if(typeof irisCheckUpdate!=='function') return;
+  if(document.getElementById('updBanner')) return;
+  irisCheckUpdate({deep:false,silent:true}).then(o=>{
+    if(o&&o.status==='new'&&o.remote) irisShowUpdateBanner(o.remote);
+  }).catch(()=>{});
+},2600);
+
 /* 远端文本一律 textContent；不拼 HTML，杜绝注入 */
 function renderUpdateResult(box,out){
   if(!box) return;
