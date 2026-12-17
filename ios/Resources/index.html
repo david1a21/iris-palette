@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.2">
+<meta name="iris-version" content="2.2.3">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -9018,6 +9018,43 @@ html ::-webkit-scrollbar-track{background:transparent}
 html[data-motion="off"] #app *,html[data-motion="off"] #app *::before,html[data-motion="off"] #app *::after,
 html[data-motion="off"] .toast,html[data-motion="off"] .cmd-mask *,html[data-motion="off"] .subpage *{animation:none!important;transition:none!important}
 
+
+/* ================= 第七轮 · 收口：导入卡可读性 / 移动端紧凑导入条 ================= */
+/* 导入欢迎卡：去掉半透明玻璃，改成实色深底，文字清晰 */
+#app .import-card{
+  background:#17171b!important;
+  border:1px solid rgba(255,255,255,.10)!important;
+  box-shadow:0 28px 70px rgba(0,0,0,.62)!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+}
+#app .import-card small{color:#a6a6ae!important}
+#app .import-card .ic-foot{color:#8a8a93!important}
+#app .ic-cta{padding:11px 26px!important;font-size:13.5px!important}
+
+/* 手机端：恢复成底部一条紧凑横幅，不再撑成大卡片和大按钮 */
+@media(max-width:520px){
+  #app .import-card{
+    left:8px!important;right:8px!important;top:auto!important;bottom:54px!important;
+    width:auto!important;transform:none!important;
+    display:flex!important;align-items:center!important;gap:9px!important;
+    padding:9px 38px 9px 10px!important;text-align:left!important;
+    border-radius:16px!important;
+    background:#17171b!important;border:1px solid rgba(255,255,255,.10)!important;
+    box-shadow:0 12px 34px rgba(0,0,0,.55)!important;
+  }
+  #app .import-card:hover{transform:none!important}
+  #app .ic-icon{width:34px!important;height:34px!important;margin:0!important;flex:0 0 auto!important;border-radius:11px!important}
+  #app .import-card .ic-kicker,#app .import-card small,#app .ic-foot{display:none!important}
+  #app .import-card b{font-size:13px!important;margin:0!important;flex:1!important;min-width:0!important;
+    white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;letter-spacing:-.1px!important}
+  #app .ic-cta{
+    display:inline-block!important;margin:0!important;padding:7px 12px!important;
+    font-size:11.5px!important;font-weight:620!important;flex:0 0 auto!important;
+    border-radius:999px!important;box-shadow:none!important;
+  }
+  #app .ic-close{width:24px!important;height:24px!important;font-size:12px!important;
+    right:8px!important;top:50%!important;margin-top:-12px!important}
+}
 </style>
 <script>
 /* ============================================================
@@ -14905,7 +14942,7 @@ function rasterHeal(){
     x.globalAlpha=st.erase?1:clamp(st.strength===undefined?.9:st.strength,0,1);
     /* grow 2px：把物体边缘的残留 / 光晕一起纳入，避免留一圈假边（与
        exemplar-based content-aware fill 的 grow 参数同理） */
-    x.lineWidth=Math.max(3,(st.size||.035)*2*MASK_N+4);
+    x.lineWidth=Math.max(2,(st.size||.035)*MASK_N+2);
     x.beginPath();
     pts.forEach((q,i)=>{ const px=q[0]*MASK_N,py=q[1]*MASK_N; i?x.lineTo(px,py):x.moveTo(px,py); });
     if(pts.length===1) x.arc(pts[0][0]*MASK_N,pts[0][1]*MASK_N,x.lineWidth/2,0,7);
@@ -14967,16 +15004,47 @@ const HEAL_AI={sess:null,ort:null,pending:null,canvas:null,busy:false,lastMs:0};
 function healAIInit(){
   if(HEAL_AI.sess) return Promise.resolve(HEAL_AI.sess);
   if(HEAL_AI.pending) return HEAL_AI.pending;
-  HEAL_AI.pending=(async()=>{
-    const ort=await import('./ort/ort.min.mjs');
-    try{ ort.env.wasm.wasmPaths='./ort/'; }catch(e){}
+  const ORT_LOCAL='./ort/';
+  const ORT_CDN='https://cdn.jsdelivr.net/gh/david1a21/iris-palette@main/web/ort/';
+  const MODEL_REMOTE='https://raw.githubusercontent.com/david1a21/iris-palette/main/web/models/migan.onnx';
+  const p=(async()=>{
+    let ort=null, ortBase=ORT_LOCAL;
+    try{ ort=await import(ORT_LOCAL+'ort.min.mjs'); }
+    catch(e1){ ortBase=ORT_CDN; ort=await import(ORT_CDN+'ort.min.mjs'); }
+    try{ ort.env.wasm.wasmPaths=ortBase; }catch(e){}
     try{ ort.env.wasm.numThreads=1; }catch(e){}
-    const buf=await (await fetch('./models/migan.onnx')).arrayBuffer();
+    let buf=null;
+    /* ① 本地模型（安装包 / 站点自带） */
+    try{
+      const r=await fetch('./models/migan.onnx');
+      if(r.ok){ const b=await r.arrayBuffer(); if(b.byteLength>1000000) buf=b; }
+    }catch(e){}
+    /* ② 页面被热更新到缓存目录、或线上只部署了 index.html 时：
+       回退到 GitHub raw 模型，并尝试存进 Cache Storage 供下次秒开 */
+    if(!buf){
+      try{
+        if(typeof caches!=='undefined'){
+          const c=await caches.open('iris-models'); const hit=await c.match(MODEL_REMOTE);
+          if(hit&&hit.ok){ const b=await hit.arrayBuffer(); if(b.byteLength>1000000) buf=b; }
+        }
+      }catch(e){}
+      if(!buf){
+        const r=await fetch(MODEL_REMOTE);
+        if(!r.ok) throw new Error('模型下载失败 HTTP '+r.status);
+        const copy=r.clone();
+        const b=await r.arrayBuffer();
+        if(b.byteLength<1000000) throw new Error('模型文件不完整');
+        buf=b;
+        try{ if(typeof caches!=='undefined'){ const c=await caches.open('iris-models'); await c.put(MODEL_REMOTE,copy); } }catch(e){}
+      }
+    }
     HEAL_AI.sess=await ort.InferenceSession.create(new Uint8Array(buf),{executionProviders:['wasm']});
     HEAL_AI.ort=ort;
     return HEAL_AI.sess;
   })();
-  return HEAL_AI.pending;
+  HEAL_AI.pending=p;
+  p.catch(()=>{ HEAL_AI.pending=null; });
+  return p;
 }
 function healAIToast(t){
   try{ if(typeof toast==='function') toast(t); }catch(e){}
@@ -21808,7 +21876,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.2';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.3';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -33373,7 +33441,9 @@ const IP={
     if(!brushCursor) return;
     const [px,py]=brushCursor, U=photoUnits();
     const s=clamp(c.size,.008,.24);
-    const rx=Math.max(8,s*U[0]), ry=Math.max(8,s*U[1]);
+    const hs=(typeof drawMode==='string'&&drawMode==='brush5');
+    const rr=(hs?s*.5:s);
+    const rx=Math.max(8,rr*U[0]), ry=Math.max(8,rr*U[1]);
     let erase=false;
     try{ erase=(c.mode==='erase'||IP.tempErase||(c.kind==='fx'&&healErase)); }catch(e){}
     /* 消除笔圈一律用白，与「擦除蒙版」的语义一致；擦除模式才转暖红 */
