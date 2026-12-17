@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.13">
+<meta name="iris-version" content="2.2.14">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -19677,22 +19677,20 @@ stage.addEventListener('pointerdown',e=>{
   if(ipk){
     IP.ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(IP.ptrs.size>=2){
-      if(typeof drawMode==='string'&&drawMode==='brush5'){
-        /* v2.2.12 · 消除笔：第二指落下 = 双指缩放照片。
-           先取消第一指刚落下的那笔（否则一捏合就多出一道笔迹），再接入普通画布的缩放/平移。 */
-        try{ IP.cancelStrokeForPinch(); }catch(err){}
-        IP.pinch=null;
-        IP.ptrs.forEach((pt,id)=>pointers.set(id,{x:pt.x,y:pt.y}));
-        const arr=[...pointers.values()];
-        if(arr.length>=2){
-          pinchStart={dist:Math.max(8,Math.hypot(arr[0].x-arr[1].x,arr[0].y-arr[1].y)),zoom:state.zoom,
-            mid:[(arr[0].x+arr[1].x)/2,(arr[0].y+arr[1].y)/2],pan:[...state.pan]};
-        }
-        dragStart=null;
-        capturePointer(stage,e);
-        return;
+      /* v2.2.14 · 所有蒙版 / 虚化 / 效果 / 消除涂抹统一：第二指落下 = 双指缩放照片。
+         先取消第一指刚落下的那笔（否则一捏合就多出一道笔迹），再接入画布缩放/平移；
+         不再把第二指解释成「调笔刷大小」或误画一笔。 */
+      try{ IP.cancelStrokeForPinch(); }catch(err){}
+      IP.pinch=null;
+      IP.ptrs.forEach((pt,id)=>pointers.set(id,{x:pt.x,y:pt.y}));
+      const arr=[...pointers.values()];
+      if(arr.length>=2){
+        pinchStart={dist:Math.max(8,Math.hypot(arr[0].x-arr[1].x,arr[0].y-arr[1].y)),zoom:state.zoom,
+          mid:[(arr[0].x+arr[1].x)/2,(arr[0].y+arr[1].y)/2],pan:[...state.pan]};
       }
-      IP.pinchBegin(); capturePointer(stage,e); return;
+      dragStart=null;
+      capturePointer(stage,e);
+      return;
     }
   }
   /* 分屏开启时，单击画面任意空白处可把分割线移到这里；
@@ -19724,7 +19722,7 @@ stage.addEventListener('pointerdown',e=>{
 stage.addEventListener('pointermove',e=>{
   if(ipTouchPinch) return;
   const ipk=(typeof IP!=='undefined')?IP.kind():null;
-  const healPinching=ipk&&typeof drawMode==='string'&&drawMode==='brush5'&&IP.ptrs.size>=2&&pointers.size>=2;
+  const healPinching=!!(ipk&&IP.ptrs.size>=2&&pointers.size>=2);
   if(ipk){
     if(IP.ptrs.has(e.pointerId)) IP.ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(healPinching){
@@ -19809,7 +19807,7 @@ stage.addEventListener('pointermove',e=>{
    导致「捏海报错、还顺手画出一笔」。这里在 touch 层直接取消刚起的那笔，
    再用两指距离自己算缩放/平移（与 pointer 分支互斥，不会双倍缩放）。 */
 function ipPinchTouchStart(e){
-  if(typeof drawMode!=='string'||drawMode!=='brush5') return;
+  if(typeof IP==='undefined'||!IP.kind()) return;
   if(!e.touches||e.touches.length<2) return;
   try{ if(typeof IP!=='undefined'&&IP.cancelStrokeForPinch) IP.cancelStrokeForPinch(); }catch(err){}
   const a=e.touches[0],b=e.touches[1];
@@ -19849,7 +19847,7 @@ function ipPinchTouchEnd(e){
 },{passive:false,capture:true}));
 ['touchend','touchcancel'].forEach(t=>stage.addEventListener(t,ipPinchTouchEnd,{passive:true,capture:true}));
 try{ document.addEventListener('gesturestart',e=>{
-  if(typeof drawMode==='string'&&drawMode==='brush5') e.preventDefault();
+  if(typeof IP!=='undefined'&&IP.kind()) e.preventDefault();
 },{passive:false}); }catch(e){}
 
 stage.addEventListener('wheel',e=>{
@@ -22388,7 +22386,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.13';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.14';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -33764,7 +33762,12 @@ const IP={
       toast('已到 '+c.limit+' 笔上限 · 点 HUD 的「↶」或「✕」再继续');
       return false;
     }
-    const q=screenToQ(e.clientX,e.clientY);
+    let q=screenToQ(e.clientX,e.clientY);
+    /* v2.2.14 · 涂抹严格限制在照片范围内：点在照片外不起笔，拖出边缘就贴边，绝不画到画面外 */
+    if(!(q[0]>=-0.0005&&q[0]<=1.0005&&q[1]>=-0.0005&&q[1]<=1.001)){
+      brushCursor=null; render(); return false;
+    }
+    q=[clamp(q[0],0,1),clamp(q[1],0,1)];
     const before=JSON.stringify(state);
     const st=this.mkStroke(c,e,q);
     c.strokes.push(st);
@@ -33798,12 +33801,16 @@ const IP={
     } }catch(err){}
     let added=false;
     for(let i=0;i<evs.length;i++){
-      const ev=evs[i], q=screenToQ(ev.clientX,ev.clientY);
+      const ev=evs[i], q0=screenToQ(ev.clientX,ev.clientY);
+      /* 拖出照片边界：坐标夹在 [0,1]，笔迹只会停在照片内沿，不会涂到图片外面 */
+      const q=[clamp(q0[0],0,1),clamp(q0[1],0,1)];
       if(Math.hypot(q[0]-d.lastQ[0],q[1]-d.lastQ[1])<.0011) continue;
       d.st.pts.push(q); d.lastQ=q; added=true;
     }
     const r=stage.getBoundingClientRect();
-    brushCursor=[e.clientX-r.left,e.clientY-r.top];
+    const qc=screenToQ(e.clientX,e.clientY);
+    const inside=(qc[0]>=0&&qc[0]<=1&&qc[1]>=0&&qc[1]<=1);
+    brushCursor=inside?[e.clientX-r.left,e.clientY-r.top]:null;
     if(added){ this.rangeKey=''; this.schedule(); }
     /* 光标不等 rAF，直接画一帧，跟手 */
     this.paintVis();
@@ -34135,8 +34142,12 @@ const IP={
       k==='mask'?maskChanSig[this.idx()]:(k==='bokeh'&&BOK.canvas?BOK.W+'x'+BOK.H+'@'+BOK.canvas.width:''),
       this.drag?this.drag.st.pts.length:0].join('|');
     if(key!==this.rangeKey){ this.rangeKey=key; this.redrawRange(c,W,H,dpr,k); }
+    /* v2.2.14 · 色带 / matte 伪彩 / 笔刷圈全部裁剪在照片矩形内，图片之外不再出现涂抹痕迹 */
+    x.save();
+    x.beginPath(); x.rect(A[0],A[1],Math.max(0,B[0]-A[0]),Math.max(0,B[1]-A[1])); x.clip();
     if(this.rangeCv&&this.rangeCv.width) x.drawImage(this.rangeCv,0,0,W,H);
     this.drawCursor(x,W,H,c);
+    x.restore();
   },
   /* 画面内工具条：只在 kind / 参数 / 笔数 / 开关变化时重建，不每帧刷 DOM */
   syncHud(force){
