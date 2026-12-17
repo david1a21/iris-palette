@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.9">
+<meta name="iris-version" content="2.2.10">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -21994,7 +21994,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.9';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.10';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -22119,6 +22119,9 @@ function irisRepoUrls(cfg){
     version:'https://raw.githubusercontent.com/'+o+'/'+r+'/'+b+'/version.json',
     page:'https://raw.githubusercontent.com/'+o+'/'+r+'/'+b+'/'+path,
     pageMirror:'https://irisplus.pages.dev/',
+    pageMirrors:['https://irisplus.pages.dev/',
+      'https://fastly.jsdelivr.net/gh/'+o+'/'+r+'@'+b+'/'+path,
+      'https://gcore.jsdelivr.net/gh/'+o+'/'+r+'@'+b+'/'+path],
     repo:'https://github.com/'+o+'/'+r,
     pageView:'https://github.com/'+o+'/'+r+'/blob/'+b+'/'+path,
     releases:'https://github.com/'+o+'/'+r+'/releases'
@@ -22168,8 +22171,8 @@ async function irisGetLastCommit(U,cfg){
 }
 /* 通道 ④：线上页面头部的版本 meta（深度比对时才读，流式仅取 16KB） */
 async function irisGetPageMeta(U){
-  const grab=async(url)=>{
-    const q=await irisFetch(url,{headOnly:true,max:16384,timeout:4500});
+  const grab=async(url,to)=>{
+    const q=await irisFetch(url,{headOnly:true,max:16384,timeout:to||3500});
     if(!q.res.ok) throw new Error('HTTP '+q.res.status);
     const t=q.text||'';
     const mv=t.match(/<meta\s+name=["']iris-version["']\s+content=["']([^"']+)["']/i);
@@ -22180,8 +22183,14 @@ async function irisGetPageMeta(U){
   let lastErr='';
   try{ return await grab(U.page); }
   catch(e){ lastErr=irisErrMsg(e); }
-  try{ return await grab(U.pageMirror+'?t='+Date.now()); }
-  catch(e){ lastErr=irisErrMsg(e); }
+  const mirrors=[U.pageMirror].concat(U.pageMirrors||[]);
+  const seen={};
+  for(const m0 of mirrors){
+    const m=/pages\.dev/.test(m0)?(m0+'?t='+Date.now()):m0;
+    if(seen[m]) continue; seen[m]=1;
+    try{ return await grab(m,3200); }
+    catch(e){ lastErr=irisErrMsg(e); }
+  }
   return {error:lastErr,source:U.page};
 }
 
@@ -22217,7 +22226,7 @@ async function irisCheckUpdate(opt){
     /* ② 页面没有版本标记时，给 version.json 一次兜底机会；
           深度比对再并行读最近提交，并取回冻结的 Release 基线。 */
     let vj=null,cm=null,rel=null;
-    const needExtra=deep||(pm&&!pm.version)||(pm&&pm.error);
+    const needExtra=deep||(!opt.quick&&((pm&&!pm.version)||(pm&&pm.error)));
     if(needExtra){
       const [a,c]=await Promise.allSettled([
         irisGetVersionJson(U),irisGetLastCommit(U,cfg)]);
@@ -22500,11 +22509,13 @@ async function irisApplyRemoteUpdate(btn){
       if(!q.res.ok||t.length<200000||!m||!m[1]) throw new Error('下载的页面不完整');
       return {t,ver:m[1]};
     };
+    const list=[U.page];
+    (U.pageMirrors||[U.pageMirror]).forEach(m=>{
+      list.push(/pages\.dev/.test(m)?(m+'?t='+Date.now()):m);
+    });
     let got=null, lastErr=null;
-    try{ got=await tryFetch(U.page,45000); }
-    catch(e){ lastErr=e; }
-    if(!got){
-      try{ got=await tryFetch(U.pageMirror+'?t='+Date.now(),45000); }
+    for(const u of list){
+      try{ got=await tryFetch(u,22000); if(got) break; }
       catch(e){ lastErr=e; }
     }
     if(!got) throw lastErr||new Error('下载失败');
@@ -22546,7 +22557,7 @@ setTimeout(()=>{
   try{ if(sessionStorage.getItem('iris_upd_skip')===IRIS_VERSION) return; }catch(e){}
   if(typeof irisCheckUpdate!=='function') return;
   if(document.getElementById('updBanner')) return;
-  irisCheckUpdate({deep:false,silent:true}).then(o=>{
+  irisCheckUpdate({deep:false,silent:true,quick:true}).then(o=>{
     if(o&&o.status==='new'&&o.remote) irisShowUpdateBanner(o.remote);
   }).catch(()=>{});
 },2600);
