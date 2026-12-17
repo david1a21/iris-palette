@@ -1,5 +1,5 @@
 {
-  "version": "2.2.7",
+  "version": "2.2.8",
   "build": "2026-12-17",
-  "note": "2.2.7：Pages 镜像改用根路径（避免 /index.html 308 跳转导致跨域 fetch 失败）"
+  "note": "2.2.8：消除引擎 ort 运行时与 MI-GAN 模型接入豆包 CDN（国内直连），其余源保留回退"
 }

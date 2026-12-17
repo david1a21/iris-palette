@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.7">
+<meta name="iris-version" content="2.2.8">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -15029,10 +15029,16 @@ function healAIInit(){
   const RAW='https://raw.githubusercontent.com/david1a21/iris-palette/main/web/';
   const PAGES='https://irisplus.pages.dev/';
   const JSD='https://fastly.jsdelivr.net/gh/david1a21/iris-palette@main/web/';
+  /* 豆包 CDN：国内直连、带 CORS 与正确 MIME，作为远程首选 */
+  const DB_MJS='https://aka.doubaocdn.com/s/ebpeNkbyyT';
+  const DB_GLUE='https://aka.doubaocdn.com/s/4PtXrhuqtf';
+  const DB_WASM='https://aka.doubaocdn.com/s/f8xzVtGerd';
+  const DB_MODEL='https://aka.doubaocdn.com/s/hFg0ur0k1E';
   const MODEL_KEY='iris-migan-v1';
   const loadOrt=async()=>{
     const list=[
-      {base:'./ort/',direct:true},
+      {direct:true, base:'./ort/'},
+      {base:'', mjs:DB_MJS, glue:DB_GLUE, wasm:DB_WASM},
       {base:RAW+'ort/'},
       {base:PAGES+'ort/'},
       {base:JSD+'ort/'}
@@ -15043,23 +15049,32 @@ function healAIInit(){
         let ort=null;
         if(it.direct){ ort=await import('./ort/ort.min.mjs'); }
         else{
-          const r=await fetch(it.base+'ort.min.mjs');
+          const mjsUrl=it.mjs||(it.base+'ort.min.mjs');
+          const r=await fetch(mjsUrl);
           if(!r.ok) throw new Error('HTTP '+r.status);
           const code=await r.text();
           if(code.length<100000) throw new Error('ort 运行时不完整');
           const bu=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
           ort=await import(bu);
         }
-        try{ ort.env.wasm.wasmPaths=it.base; }catch(e){}
         try{ ort.env.wasm.numThreads=1; }catch(e){}
-        /* 预取 wasm 字节，绕开 streaming 编译对 MIME 的要求；取不到就让 ORT 自己拉 */
-        try{
-          const wr=await fetch(it.base+'ort-wasm-simd-threaded.wasm');
-          if(wr.ok){
-            const wb=new Uint8Array(await wr.arrayBuffer());
-            if(wb.length>1000000){ ort.env.wasm.wasmBinary=wb; return ort; }
-          }
-        }catch(e){}
+        if(it.mjs){
+          try{ ort.env.wasm.wasmPaths={mjs:it.glue, wasm:it.wasm}; }catch(e){}
+          /* 预取 wasm 字节备用；取不到也没关系，ORT 会按 wasm 地址自己拉 */
+          try{
+            const wr=await fetch(it.wasm);
+            if(wr.ok){ const wb=new Uint8Array(await wr.arrayBuffer()); if(wb.length>1000000) ort.env.wasm.wasmBinary=wb; }
+          }catch(e){}
+        }else{
+          try{ ort.env.wasm.wasmPaths=it.base; }catch(e){}
+          try{
+            const wr=await fetch(it.base+'ort-wasm-simd-threaded.wasm');
+            if(wr.ok){
+              const wb=new Uint8Array(await wr.arrayBuffer());
+              if(wb.length>1000000){ ort.env.wasm.wasmBinary=wb; }
+            }
+          }catch(e){}
+        }
         return ort;
       }catch(e){ lastErr=e; }
     }
@@ -15070,7 +15085,7 @@ function healAIInit(){
     try{
       if(typeof caches!=='undefined'){
         const c=await caches.open('iris-models');
-        for(const k of [MODEL_KEY,RAW+'models/migan.onnx']){
+        for(const k of [MODEL_KEY,DB_MODEL,RAW+'models/migan.onnx']){
           const hit=await c.match(k);
           if(hit&&hit.ok){ const b=new Uint8Array(await hit.arrayBuffer()); if(b.length>1000000) return b; }
         }
@@ -15081,8 +15096,8 @@ function healAIInit(){
       const r=await fetch('./models/migan.onnx');
       if(r.ok){ const b=new Uint8Array(await r.arrayBuffer()); if(b.length>1000000) return b; }
     }catch(e){}
-    /* ③ 远程源：GitHub raw（国内常不稳）→ Cloudflare Pages 分片 → fastly jsDelivr */
-    const singles=[RAW+'models/migan.onnx','https://github.com/david1a21/iris-palette/raw/main/web/models/migan.onnx'];
+    /* ③ 远程：豆包 CDN 首选 → GitHub raw → Pages 分片 → fastly jsDelivr */
+    const singles=[DB_MODEL,RAW+'models/migan.onnx','https://github.com/david1a21/iris-palette/raw/main/web/models/migan.onnx'];
     for(const u of singles){
       try{
         const r=await fetch(u);
@@ -15095,7 +15110,6 @@ function healAIInit(){
         }
       }catch(e){}
     }
-    /* ④ Pages 静态分片（每个 <10MB，国内访问更稳） */
     try{
       const parts=[];
       for(let i=0;i<8;i++){
@@ -21957,7 +21971,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.7';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.8';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
