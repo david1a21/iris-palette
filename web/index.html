@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.0">
+<meta name="iris-version" content="2.2.1">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -8201,6 +8201,822 @@ html ::-webkit-scrollbar-track{background:transparent}
 #app .pad-readout span:last-child{border-bottom-color:transparent!important}
 #app .pad-readout i{font-size:11px!important;color:var(--sub)!important;letter-spacing:0!important}
 #app .pad-readout b{background:transparent!important;padding:0!important;border-radius:0!important;min-width:0!important;font-size:13px!important;font-weight:640!important;color:#fff!important}
+
+
+/* ==================================================================
+   Iris 2.2 · 「Quiet Glass」全新视觉系统 —— 主界面 CSS 全量重写
+   目标：去掉层层叠叠的描边卡片与工业感，统一成一套克制、干净、
+   有层次的深色界面：单色表面 + 极细分隔线 + 一个强调色；
+   大标题、宽松行距、胶囊按钮、iOS 式分组。
+   旧样式全部作为兜底保留在下面；这一层用 #app 前缀与 !important
+   将主界面所有可见表面接管。
+   ================================================================== */
+:root,html[data-theme="aurum"]{
+  --bg:#0b0b0d; --stage-bg:#060607;
+  --panel:#131316; --panel2:#1c1c21;
+  --line:rgba(255,255,255,.075);
+  --txt:#f5f5f7; --sub:#98989f; --body:#d8d8de;
+  --accent:#4b9dff; --accent-rgb:75,157,255; --on-accent:#ffffff;
+  --topbar-bg:rgba(13,13,16,.82);
+  --topbar-grad:linear-gradient(to bottom,rgba(7,7,9,.92) 0%,rgba(7,7,9,.62) 56%,rgba(7,7,9,0) 100%);
+  --overlay:rgba(28,28,33,.92);
+  --shadow:0 24px 70px rgba(0,0,0,.55);
+}
+html,body{background:var(--bg)!important;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
+#app,#app *{letter-spacing:-.1px}
+
+/* ---------- ① 顶栏：悬浮、轻透、胶囊 ---------- */
+#app .topbar{
+  padding:12px 18px 12px!important;
+  gap:10px!important;
+  background:var(--topbar-grad)!important;
+  border-bottom:0!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+#app .topbar .tb-glass{display:none!important}
+#app .tb-side{gap:8px!important}
+#app .iconbtn{
+  width:36px!important;height:36px!important;border-radius:50%!important;
+  background:rgba(255,255,255,.09)!important;border:0!important;
+  color:#fff!important;font-size:15px!important;line-height:1!important;
+  -webkit-backdrop-filter:saturate(170%) blur(24px);backdrop-filter:saturate(170%) blur(24px);
+  transition:background .18s,transform .18s!important;
+}
+#app .iconbtn:hover{background:rgba(255,255,255,.18)!important}
+#app .iconbtn:active{transform:scale(.93)}
+#app .iconbtn:disabled{opacity:.32!important}
+#app .tb-title{gap:0!important}
+#app .tb-brand{gap:7px!important}
+#app .tb-mark{width:20px!important;height:20px!important}
+#app .tb-main{font-size:16px!important;font-weight:660!important;letter-spacing:.1px!important;color:#fff!important}
+#app .tb-sub{display:none!important}
+#app .tbtn{
+  border-radius:999px!important;padding:8px 16px!important;
+  font-size:13px!important;font-weight:560!important;color:#fff!important;
+  background:rgba(255,255,255,.10)!important;border:0!important;box-shadow:none!important;
+  -webkit-backdrop-filter:saturate(170%) blur(24px);backdrop-filter:saturate(170%) blur(24px);
+  transition:background .18s,transform .18s!important;
+}
+#app .tbtn:hover{background:rgba(255,255,255,.18)!important}
+#app .tbtn:active{transform:scale(.96)}
+#app .tbtn.primary{
+  background:var(--accent)!important;color:#fff!important;font-weight:640!important;
+  box-shadow:0 8px 24px rgba(28,124,255,.36)!important;
+}
+#app .tbtn.primary:hover{background:#5fa9ff!important}
+@media(max-width:899px){
+  #app .topbar{background:var(--topbar-bg)!important;border-bottom:1px solid var(--line)!important;
+    -webkit-backdrop-filter:saturate(170%) blur(26px);backdrop-filter:saturate(170%) blur(26px);padding:10px 14px!important}
+  #app .iconbtn{background:rgba(255,255,255,.07)!important}
+  #app .tbtn{background:rgba(255,255,255,.08)!important}
+  #app .tbtn.primary{background:var(--accent)!important}
+}
+
+/* ---------- ② 画布与浮控 ---------- */
+#app .stage{background:var(--stage-bg)!important}
+#app #hist{
+  right:16px!important;top:70px!important;width:128px!important;height:50px!important;
+  border-radius:14px!important;border:0!important;opacity:.82!important;
+  box-shadow:0 8px 26px rgba(0,0,0,.35)!important;
+}
+#app .zoomctl{
+  left:16px!important;bottom:16px!important;
+  padding:5px 8px!important;gap:2px!important;border-radius:999px!important;
+  background:rgba(24,24,28,.72)!important;border:0!important;
+  -webkit-backdrop-filter:saturate(170%) blur(26px);backdrop-filter:saturate(170%) blur(26px);
+  box-shadow:0 8px 26px rgba(0,0,0,.32)!important;
+}
+#app .zoomctl button{width:30px!important;height:30px!important;border-radius:50%!important;font-size:15px!important;color:#e8e8ee!important}
+#app .zoomctl button:hover{background:rgba(255,255,255,.10)!important}
+#app .zoomctl span{min-width:42px!important;font-size:12px!important;color:#f0f0f4!important;font-weight:560!important}
+#app .zoomctl button.wide{width:auto!important;border-radius:999px!important;padding:0 12px!important;font-size:12px!important;font-weight:560!important;color:#f0f0f4!important}
+#app .zoomctl button.wide.on{color:var(--accent)!important}
+#app .cmp{
+  right:16px!important;bottom:16px!important;padding:11px 18px!important;
+  border-radius:999px!important;font-size:13.5px!important;font-weight:600!important;
+  background:rgba(24,24,28,.72)!important;color:#fff!important;border:0!important;
+  -webkit-backdrop-filter:saturate(170%) blur(26px);backdrop-filter:saturate(170%) blur(26px);
+  box-shadow:0 8px 26px rgba(0,0,0,.32)!important;
+}
+#app .cmp.on{background:var(--accent)!important;color:#fff!important}
+#app .dock-float{border-radius:999px!important;padding:11px 20px!important;font-size:13px!important;font-weight:640!important;background:var(--accent)!important;color:#fff!important;box-shadow:0 10px 30px rgba(20,110,240,.4)!important}
+#app .live-badge{background:rgba(24,24,28,.72)!important;color:#fff!important;border:0!important;border-radius:999px!important;padding:7px 12px!important;-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px)}
+#app .split-tag{background:rgba(24,24,28,.78)!important;border:0!important;border-radius:999px!important;padding:5px 12px!important;font-size:11.5px!important;font-weight:600!important;-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px)}
+#app #splitPct{background:rgba(24,24,28,.82)!important;border:0!important;border-radius:999px!important;font-size:11.5px!important;font-weight:600!important;padding:5px 11px!important}
+#app #splitHandle{background:var(--accent)!important;border:2px solid #fff!important;box-shadow:0 4px 16px rgba(0,0,0,.4)!important}
+#app .heal-pill{border-radius:999px!important;background:rgba(26,26,32,.86)!important;border:1px solid rgba(255,255,255,.1)!important;-webkit-backdrop-filter:saturate(170%) blur(26px);backdrop-filter:saturate(170%) blur(26px)}
+
+/* 导入欢迎卡 */
+#app .import-card{
+  border-radius:28px!important;padding:30px 24px 26px!important;
+  background:rgba(24,24,29,.78)!important;border:1px solid rgba(255,255,255,.09)!important;
+  -webkit-backdrop-filter:saturate(180%) blur(40px);backdrop-filter:saturate(180%) blur(40px);
+  box-shadow:0 30px 80px rgba(0,0,0,.6)!important;
+}
+#app .import-card b{font-size:22px!important;font-weight:700!important;letter-spacing:-.3px!important;margin:0 0 8px!important}
+#app .import-card small{font-size:12.5px!important;line-height:1.7!important;color:#a0a0a8!important}
+#app .import-card .ic-kicker{font-size:10.5px!important;letter-spacing:2.2px!important;color:var(--accent)!important;font-weight:600!important;margin:14px 0 4px!important;opacity:.9}
+#app .ic-icon{width:60px!important;height:60px!important;border-radius:18px!important;margin:0 auto 14px!important;background:rgba(75,157,255,.12)!important;border:1px solid rgba(120,180,255,.24)!important}
+#app .ic-cta{
+  display:inline-block!important;margin-top:18px!important;padding:12px 30px!important;
+  border-radius:999px!important;background:var(--accent)!important;color:#fff!important;
+  font-size:14px!important;font-weight:640!important;
+  box-shadow:0 10px 28px rgba(28,124,255,.38)!important;
+}
+#app .ic-foot{margin-top:16px!important;font-size:11px!important;color:#7c7c85!important;line-height:1.6!important}
+#app .ic-close{width:30px!important;height:30px!important;border-radius:50%!important;font-size:15px!important;color:#98989f!important;background:rgba(255,255,255,.06)!important;display:grid;place-items:center}
+
+/* ---------- ③ 编辑栏：统一深色表面 ---------- */
+#app .dock{
+  background:var(--panel)!important;
+  border-left:1px solid rgba(255,255,255,.055)!important;
+  border-top:1px solid rgba(255,255,255,.055)!important;
+  box-shadow:none!important;
+}
+#app .dock-grip{flex-basis:16px!important;border-bottom:0!important;background:transparent!important}
+#app .dock-grip span{width:34px!important;height:4px!important;border-radius:999px!important;background:rgba(255,255,255,.2)!important}
+#app .dock-grip:active span{background:var(--accent)!important}
+
+/* 标签栏：变成 iPhone 分段控件 */
+#app .tools{
+  grid-template-columns:repeat(5,minmax(0,1fr))!important;
+  gap:2px!important;padding:4px!important;
+  margin:8px 12px 6px!important;
+  background:rgba(255,255,255,.055)!important;
+  border:0!important;border-radius:18px!important;
+  box-shadow:none!important;
+}
+#app .tool{
+  gap:3px!important;padding:8px 2px 7px!important;border-radius:14px!important;
+  font-size:11px!important;font-weight:560!important;color:#98989f!important;
+  border:0!important;transition:background .2s,color .2s,transform .2s!important;
+}
+#app .tool i{opacity:1!important;color:inherit!important}
+#app .tool:hover{background:rgba(255,255,255,.05)!important;color:#d8d8de!important}
+#app .tool.active{
+  background:rgba(255,255,255,.13)!important;color:#fff!important;font-weight:620!important;
+  border-radius:14px!important;box-shadow:none!important;transform:none!important;
+}
+#app .tool.active i{color:#7fb6ff!important}
+
+/* 面板 */
+#app .panel{padding:8px 16px 32px!important;background:transparent!important}
+#app .panel-head{padding:8px 2px 14px!important;margin:0!important;align-items:flex-start!important;gap:10px!important}
+#app .panel-head h2{font-size:26px!important;font-weight:720!important;letter-spacing:-.6px!important;line-height:1.15!important;color:#fff!important}
+#app .panel-head .ph-sub{font-size:12.5px!important;color:var(--sub)!important;margin-top:6px!important;line-height:1.5!important;letter-spacing:0!important}
+#app .help-btn{
+  width:32px!important;height:32px!important;border-radius:50%!important;
+  background:rgba(255,255,255,.075)!important;border:0!important;
+  color:#b8b8c0!important;font-size:13px!important;font-weight:600!important;
+  box-shadow:none!important;flex:0 0 auto!important;
+  transition:background .18s,color .18s!important;
+}
+#app .help-btn:hover{background:rgba(255,255,255,.14)!important;color:#fff!important}
+#app .help-btn.on{background:rgba(75,157,255,.2)!important;color:#8cc0ff!important}
+#app .plate-adv-btn{font-size:15px!important}
+
+/* 分组标题 & 说明 */
+#app .sec{margin-bottom:22px!important}
+#app .sec-h{
+  font-size:12px!important;font-weight:620!important;letter-spacing:.2px!important;
+  text-transform:none!important;color:var(--sub)!important;margin:0 2px 9px!important;
+  opacity:1!important;
+}
+#app .hint{
+  font-size:11.5px!important;line-height:1.62!important;color:rgba(152,152,160,.86)!important;
+  margin:6px 2px 10px!important;padding-left:0!important;border-left:0!important;
+}
+
+/* ---------- ④ 基础控件：胶囊 chip / 圆角按钮 / 细滑杆 ---------- */
+#app .chips{gap:7px!important;padding-bottom:0!important}
+#app .chip{
+  padding:7px 14px!important;border-radius:999px!important;
+  background:rgba(255,255,255,.07)!important;border:0!important;
+  font-size:12.5px!important;font-weight:540!important;color:#c9c9d0!important;
+  transition:background .18s,color .18s!important;
+}
+#app .chip:hover{background:rgba(255,255,255,.12)!important;color:#fff!important}
+#app .chip.active{background:var(--accent)!important;color:#fff!important;font-weight:620!important}
+#app .chip.dot{padding-left:12px!important}
+
+#app .btn{
+  padding:10px 14px!important;border-radius:13px!important;
+  background:rgba(255,255,255,.075)!important;border:0!important;
+  font-size:12.5px!important;font-weight:560!important;color:#ececf1!important;
+  transition:background .18s,transform .18s!important;box-shadow:none!important;
+}
+#app .btn:hover{background:rgba(255,255,255,.13)!important}
+#app .btn:active{transform:scale(.97)}
+#app .btn.accent{background:var(--accent)!important;color:#fff!important;font-weight:640!important;box-shadow:0 4px 14px rgba(28,124,255,.3)!important}
+#app .btn.sm{padding:8px 12px!important;font-size:12px!important;border-radius:11px!important}
+#app .btn.on{background:rgba(75,157,255,.22)!important;color:#8cc0ff!important}
+#app .btn.off{opacity:.4!important}
+#app .row{gap:8px!important}
+#app .btn-grid{gap:8px!important}
+
+#app .sld{margin:0 0 16px!important}
+#app .sld-h{font-size:13px!important;margin-bottom:6px!important;align-items:center!important;color:#e6e6eb!important;font-weight:520!important}
+#app .sld-h span{color:#e2e2e8!important;letter-spacing:0!important}
+#app .sld-h b{
+  font-size:12px!important;font-weight:620!important;color:var(--sub)!important;
+  font-variant-numeric:tabular-nums!important;opacity:1!important;
+  background:rgba(255,255,255,.07)!important;padding:2px 8px!important;border-radius:999px!important;
+}
+#app input[type=range]{height:28px!important}
+#app input[type=range]::-webkit-slider-runnable-track{height:4px!important;border-radius:999px!important;background:linear-gradient(90deg,var(--accent) 0 var(--fill,50%),rgba(255,255,255,.13) var(--fill,50%) 100%)!important}
+#app input[type=range]::-webkit-slider-thumb{
+  width:18px!important;height:18px!important;margin-top:-7px!important;
+  border-radius:50%!important;background:#fff!important;border:0!important;
+  box-shadow:0 1px 4px rgba(0,0,0,.5),0 0 0 .5px rgba(0,0,0,.15)!important;
+}
+#app input[type=range]::-moz-range-track{height:4px!important;border-radius:999px!important;background:rgba(255,255,255,.13)!important}
+#app input[type=range]::-moz-range-progress{height:4px!important;border-radius:999px!important;background:var(--accent)!important}
+#app input[type=range]::-moz-range-thumb{width:18px!important;height:18px!important;border:0!important;border-radius:50%!important;background:#fff!important}
+
+#app input:not([type=range]):not([type=checkbox]):not([type=radio]),#app select,#app textarea{
+  background:rgba(255,255,255,.07)!important;border:1px solid transparent!important;
+  border-radius:12px!important;color:var(--txt)!important;
+  box-shadow:none!important;
+}
+#app input:not([type=range]):focus,#app select:focus,#app textarea:focus{
+  background:rgba(255,255,255,.1)!important;
+  box-shadow:0 0 0 2px rgba(75,157,255,.45)!important;outline:none!important;
+}
+
+/* ---------- ⑤ 卡片/折叠区：iOS 式分组，不再层层套框 ---------- */
+#app .pm-fold,#app .plate-fold,#app .foldbox,#app .fold,#app .mask-card,#app .wheel-card{
+  background:rgba(255,255,255,.055)!important;
+  border:0!important;border-radius:16px!important;
+  box-shadow:none!important;background-image:none!important;
+}
+#app .pm-fold{margin-bottom:8px!important}
+#app .pm-fold>summary{padding:12px 14px!important;border-radius:16px!important;gap:8px!important}
+#app .pm-sum-t b{font-size:11.5px!important;color:var(--sub)!important;font-weight:560!important;letter-spacing:.1px!important}
+#app .pm-sum-t em{font-size:13.5px!important;font-weight:620!important;color:#f2f2f6!important;letter-spacing:0!important}
+#app .pm-sum-n{font-size:11.5px!important;color:var(--sub)!important;background:rgba(255,255,255,.07)!important;padding:3px 8px!important;border-radius:999px!important;border:0!important;font-weight:540!important}
+#app .pm-info-btn{width:22px!important;height:22px!important;border-radius:50%!important;background:rgba(255,255,255,.09)!important;border:0!important;color:#b8b8c0!important;font-size:10px!important}
+#app .pm-caret,.pf-caret{color:var(--sub)!important;opacity:.8}
+#app .pm-body{padding:0 14px 12px!important}
+
+#app .plate-fold{margin-bottom:8px!important;overflow:hidden!important}
+#app .plate-fold>summary{
+  padding:12px 14px!important;font-size:13px!important;gap:8px!important;
+  min-height:0!important;border-radius:16px!important;
+}
+#app .plate-fold .pf-lab{font-size:13px!important;font-weight:560!important;color:#e8e8ee!important}
+#app .plate-fold .pf-cur{font-size:13px!important;color:var(--sub)!important;font-weight:500!important}
+#app .plate-fold .pf-n{font-size:11.5px!important;color:var(--sub)!important;margin-left:auto!important}
+#app .plate-fold-body{padding:2px 14px 12px!important}
+#app .plate-fold-foot button{font-size:12px!important;color:var(--sub)!important;background:none!important;padding:4px 2px!important}
+
+#app .foldbox{margin-bottom:18px!important;overflow:hidden!important}
+#app .foldbox>summary{padding:13px 14px!important;font-size:12.5px!important;font-weight:560!important;color:#c8c8d0!important;letter-spacing:0!important}
+#app .foldbox>summary::after{color:var(--sub)!important;font-weight:400!important}
+#app .foldbox[open]>summary{color:#fff!important;border-bottom:1px solid rgba(255,255,255,.07)!important}
+#app .fb-body{padding:12px 14px 2px!important}
+#app .fold{background:none!important;padding:0 2px!important}
+#app .fold summary{font-size:12.5px!important;color:var(--sub)!important}
+
+/* 添加元素：干净的大图标块 */
+#app .add-grid{gap:8px!important}
+#app .add-btn{
+  background:rgba(255,255,255,.055)!important;
+  border:0!important;border-radius:18px!important;
+  padding:14px 4px 12px!important;gap:7px!important;
+  font-size:12px!important;color:#d6d6dc!important;font-weight:540!important;
+  transition:background .18s,transform .18s!important;box-shadow:none!important;
+}
+#app .add-btn:hover{background:rgba(255,255,255,.10)!important}
+#app .add-btn:active{transform:scale(.96)}
+#app .add-btn i{width:34px!important;height:34px!important;border-radius:11px!important;background:rgba(75,157,255,.14)!important;color:#8cc0ff!important;display:grid!important;place-items:center!important;margin:0!important}
+#app .add-btn i svg{width:19px!important;height:19px!important}
+#app .add-btn.active,.fx-add .add-btn.active{background:rgba(75,157,255,.16)!important;color:#cfe4ff!important}
+#app .add-btn.off{opacity:.38!important}
+#app .fx-section-head{margin:16px 2px 9px!important}
+#app .fx-section-head b{font-size:12px!important;font-weight:620!important;color:var(--sub)!important;letter-spacing:.2px!important}
+#app .fx-section-head small{font-size:11.5px!important;color:#7c7c85!important}
+
+/* 调色盘读数字 */
+#app .readout{font-size:11.5px!important;color:var(--sub)!important;gap:10px 16px!important}
+#app .readout span{background:rgba(255,255,255,.055)!important;border-radius:12px!important;padding:6px 10px!important;gap:6px!important}
+#app .readout i{font-style:normal!important;font-size:11px!important;color:var(--sub)!important}
+#app .readout b{font-size:13px!important;font-weight:640!important;color:#fff!important}
+#app .pad{border-radius:24px!important;border:0!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.09),0 14px 36px rgba(0,0,0,.32)!important}
+#app .pad .plabel{color:rgba(255,255,255,.66)!important;font-size:9.5px!important;letter-spacing:0!important}
+#app .pad-tone-tag{font-size:11.5px!important;color:var(--sub)!important;margin-top:8px!important}
+#app .pad .knob{width:22px!important;height:22px!important;border:3px solid #fff!important;background:var(--accent)!important;box-shadow:0 2px 10px rgba(0,0,0,.45),0 0 0 6px rgba(75,157,255,.18)!important}
+
+/* ---------- ⑥ 消除卡 ---------- */
+#app .heal-card{
+  background:rgba(255,255,255,.055)!important;border:0!important;
+  border-radius:20px!important;padding:16px!important;
+  box-shadow:none!important;background-image:none!important;
+}
+#app .heal-card .hc-top{gap:8px!important}
+#app .heal-card .hc-dot{background:var(--accent)!important;box-shadow:0 0 10px rgba(75,157,255,.7)!important}
+#app .heal-card .hc-top b{font-size:15px!important;font-weight:660!important;letter-spacing:0!important}
+#app .heal-card .hc-count{font-size:12px!important;color:var(--sub)!important}
+#app .heal-card .hc-exit{border:0!important;background:rgba(255,255,255,.09)!important;border-radius:999px!important;padding:7px 13px!important;font-size:12px!important;font-weight:560!important;color:#d6d6dc!important}
+#app .heal-card .hc-tools{gap:7px!important;margin-top:12px!important}
+#app .heal-card .hc-size{height:38px!important;border-radius:999px!important;background:rgba(255,255,255,.07)!important;border:0!important}
+#app .heal-card .hc-size b{font-size:13px!important;font-weight:640!important}
+#app .heal-card .hc-stepper{flex-basis:36px!important;height:36px!important;border-radius:50%!important;font-size:17px!important;color:#fff!important}
+#app .heal-card .hc-btn{height:38px!important;border-radius:999px!important;border:0!important;background:rgba(255,255,255,.085)!important;font-size:12.5px!important;font-weight:560!important;padding:0 14px!important;color:#ececf1!important}
+#app .heal-card .hc-btn.on{background:var(--accent)!important;color:#fff!important}
+#app .heal-card .hc-sep{display:none!important}
+#app .heal-card .hc-engine{gap:6px!important;margin-top:10px!important;padding:3px!important;background:rgba(255,255,255,.055)!important;border-radius:13px!important}
+#app .heal-card .hc-engine button{height:34px!important;border:0!important;background:transparent!important;border-radius:10px!important;font-size:12px!important;font-weight:540!important;color:var(--sub)!important}
+#app .heal-card .hc-engine button.on{background:rgba(255,255,255,.13)!important;color:#fff!important;font-weight:620!important;border:0!important}
+#app .heal-card .heal-go{
+  border:0!important;border-radius:16px!important;padding:15px 16px!important;
+  font-size:15px!important;font-weight:660!important;letter-spacing:0!important;
+  background:var(--accent)!important;color:#fff!important;
+  box-shadow:0 10px 26px rgba(28,124,255,.34)!important;background-image:none!important;
+}
+#app .heal-card .heal-go.wait{background:rgba(255,255,255,.075)!important;color:rgba(255,255,255,.45)!important;box-shadow:none!important}
+#app .heal-card .heal-state{font-size:12px!important;line-height:1.6!important;color:var(--sub)!important;margin-top:10px!important}
+
+/* ---------- ⑦ 菜单/弹层 ---------- */
+#app .tb-menu{
+  background:rgba(28,28,33,.88)!important;
+  -webkit-backdrop-filter:saturate(180%) blur(40px);backdrop-filter:saturate(180%) blur(40px);
+  border:1px solid rgba(255,255,255,.08)!important;border-radius:24px!important;
+  box-shadow:0 26px 80px rgba(0,0,0,.62),0 0 0 .5px rgba(0,0,0,.5)!important;
+  padding:14px!important;
+}
+#app .tb-menu .tbm-title{font-size:11.5px!important;font-weight:600!important;letter-spacing:.3px!important;color:var(--sub)!important;margin:6px 6px 7px!important;text-transform:none!important}
+#app .tb-menu .tbm-row,#app .tb-menu .tbm-grid{gap:6px!important}
+#app .tb-menu .tbm-item,#app .tb-menu .tbm-page{
+  border:0!important;border-radius:14px!important;
+  background:rgba(255,255,255,.06)!important;
+  padding:11px 12px!important;min-height:0!important;
+  font-size:13px!important;font-weight:540!important;
+  transition:background .16s!important;
+}
+#app .tb-menu .tbm-item:hover,#app .tb-menu .tbm-page:hover{background:rgba(255,255,255,.12)!important;color:#fff!important}
+#app .tb-menu .tbm-item span{font-size:13px!important;color:inherit!important}
+#app .tb-menu .tbm-item svg,#app .tb-menu .tbm-page i{color:#8cc0ff!important}
+#app .tb-menu .tbm-page b{font-size:13px!important;font-weight:600!important}
+#app .tb-menu .tbm-page small{font-size:11px!important;color:var(--sub)!important;margin-top:2px!important}
+#app .tb-menu .tbm-item.on{background:rgba(75,157,255,.18)!important;color:#8cc0ff!important}
+
+#app .export-menu{
+  width:300px!important;padding:10px!important;border-radius:24px!important;
+  background:rgba(28,28,33,.9)!important;
+  -webkit-backdrop-filter:saturate(180%) blur(40px);backdrop-filter:saturate(180%) blur(40px);
+  border:1px solid rgba(255,255,255,.08)!important;
+  box-shadow:0 26px 80px rgba(0,0,0,.62),0 0 0 .5px rgba(0,0,0,.5)!important;
+}
+#app .export-menu .em-title{padding:8px 12px 8px!important;font-size:12px!important;font-weight:600!important;color:var(--sub)!important;letter-spacing:.2px!important}
+#app .export-menu .em-item{padding:11px 12px!important;border-radius:15px!important;gap:12px!important}
+#app .export-menu .em-item:hover{background:rgba(255,255,255,.08)!important}
+#app .export-menu .em-item>i{flex:0 0 34px!important;width:34px!important;height:34px!important;border-radius:10px!important;background:rgba(75,157,255,.14)!important;border:0!important;display:grid!important;place-items:center!important}
+#app .export-menu .em-item>i .ic{color:#8cc0ff!important;width:18px!important;height:18px!important}
+#app .export-menu .em-item b{font-size:14px!important;font-weight:580!important;color:#f5f5f7!important}
+#app .export-menu .em-item small{font-size:11.5px!important;color:var(--sub)!important;margin-top:1px!important}
+#app .export-menu .em-item>em{font-size:10.5px!important;color:var(--sub)!important;border:0!important;background:rgba(255,255,255,.07)!important;border-radius:999px!important;padding:3px 8px!important}
+#app .export-menu .em-item.disabled{opacity:.36!important}
+
+#app .more-menu{
+  background:rgba(28,28,33,.9)!important;
+  -webkit-backdrop-filter:saturate(180%) blur(40px);backdrop-filter:saturate(180%) blur(40px);
+  border:1px solid rgba(255,255,255,.08)!important;border-radius:24px!important;
+  box-shadow:0 26px 80px rgba(0,0,0,.62)!important;padding:14px!important;
+}
+#app .more-menu .more-title{font-size:12px!important;font-weight:600!important;letter-spacing:.2px!important;color:var(--sub)!important;margin:4px 4px 10px!important}
+#app .more-menu .more-grid{gap:8px!important}
+#app .more-menu .more-item{
+  border:0!important;border-radius:18px!important;background:rgba(255,255,255,.06)!important;
+  padding:16px 4px 13px!important;font-size:12px!important;font-weight:540!important;gap:8px!important;
+}
+#app .more-menu .more-item:hover{background:rgba(255,255,255,.11)!important}
+#app .more-menu .more-item i{color:#8cc0ff!important;opacity:1!important}
+#app .more-menu .more-item.active{background:rgba(75,157,255,.18)!important;border:0!important}
+#app .more-menu .more-tip{font-size:11.5px!important;color:var(--sub)!important;line-height:1.6!important;margin:12px 4px 2px!important}
+#app .more-group-title{font-size:12px!important;font-weight:600!important;color:var(--sub)!important;letter-spacing:.2px!important;margin:12px 4px 8px!important}
+
+/* 导出/导入进度条 */
+#app .exp-progress{
+  border-radius:16px!important;background:rgba(255,255,255,.055)!important;
+  border:0!important;box-shadow:none!important;margin:8px 12px 4px!important;padding:12px 14px!important;
+}
+#app .exp-progress .ep-label{font-size:13px!important;font-weight:600!important;color:#f2f2f6!important}
+#app .exp-progress .ep-pct{font-size:12.5px!important;font-weight:600!important;color:var(--accent)!important}
+#app .exp-progress .ep-track{height:4px!important;border-radius:999px!important;background:rgba(255,255,255,.12)!important;margin-top:8px!important}
+#app .exp-progress .ep-fill{border-radius:999px!important;background:var(--accent)!important}
+#app .exp-progress .ep-sub{font-size:11px!important;color:var(--sub)!important;margin-top:6px!important}
+#app .exp-progress .ep-ic{border-radius:11px!important;background:rgba(75,157,255,.16)!important;border:0!important;color:#8cc0ff!important}
+#app .exp-progress .ep-close{border-radius:50%!important;width:26px!important;height:26px!important;background:rgba(255,255,255,.07)!important;color:var(--sub)!important}
+#app .exp-progress .ep-act{border-radius:999px!important;border:0!important;padding:9px 14px!important;font-size:12.5px!important;font-weight:560!important;background:rgba(255,255,255,.08)!important;box-shadow:none!important}
+#app .exp-progress .ep-act.primary{background:var(--accent)!important;color:#fff!important}
+#app .xp-sharebar{border-top:1px solid rgba(255,255,255,.07)!important;margin-top:10px!important;padding-top:10px!important;gap:8px!important}
+#app .xp-sharebar .xp-sb-title{font-size:12.5px!important;font-weight:600!important;color:#f2f2f6!important}
+#app .xp-sharebar .xp-sb-where{font-size:11px!important;color:var(--sub)!important}
+
+/* 引导条（grip hint） */
+#app .grip-hint{background:rgba(75,157,255,.08)!important;border:0!important;border-radius:16px!important;box-shadow:none!important;margin:6px 12px 4px!important;padding:10px 12px!important}
+#app .grip-hint .gh-main b{font-size:12.5px!important;font-weight:620!important}
+#app .grip-hint .gh-main small{font-size:11px!important;color:var(--sub)!important}
+#app .grip-hint .gh-ok{background:var(--accent)!important;color:#fff!important;border:0!important;border-radius:999px!important;padding:7px 14px!important;font-size:12px!important;font-weight:620!important}
+#app .grip-hint .gh-arrow{background:transparent!important;border:0!important;color:var(--accent)!important}
+
+/* 裁剪完成条 / 实况条 */
+#app #cropBar{padding:10px 14px!important;border-bottom:1px solid var(--line)!important;background:transparent!important;gap:8px!important}
+#app #cropBarInfo{font-size:12px!important;font-weight:520!important;color:var(--sub)!important}
+#app .crop-btn{border-radius:999px!important;border:0!important;padding:9px 14px!important;font-size:12.5px!important;font-weight:560!important;background:rgba(255,255,255,.08)!important;color:#ececf1!important;box-shadow:none!important}
+#app .crop-btn.done{background:var(--accent)!important;color:#fff!important;font-weight:640!important}
+#app .live-bar{border-left:0!important;border-right:0!important;border-top:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;margin:0 12px 8px!important;padding:8px 0!important}
+#app .live-bar button{border-radius:999px!important;background:rgba(255,255,255,.08)!important;border:0!important;color:#ececf1!important;padding:8px 14px!important}
+#app .live-bar .live-cover-btn{background:rgba(75,157,255,.16)!important;color:#8cc0ff!important}
+#app .live-bar #liveTime{font-size:11.5px!important;color:var(--sub)!important}
+
+/* 横屏调色胶囊（focus scrub） */
+#app .focus-scrub{background:rgba(20,20,24,.9)!important;border-top:1px solid var(--line)!important}
+#app .focus-scrub .fx-btn{border-radius:50%!important;background:rgba(255,255,255,.08)!important;border:0!important;color:#ececf1!important}
+#app .focus-scrub .fx-name{border-radius:999px!important;background:rgba(255,255,255,.09)!important;border:0!important;padding:8px 16px!important;font-size:13px!important;font-weight:600!important;color:#fff!important}
+#app .focus-scrub .fx-track{border-radius:999px!important;background:rgba(255,255,255,.12)!important}
+#app .focus-scrub .fx-fill{border-radius:999px!important;background:var(--accent)!important}
+#app .focus-scrub .fx-val{font-size:13px!important;font-weight:600!important;color:#fff!important;font-variant-numeric:tabular-nums!important}
+
+/* 专注参数抽屉 */
+#app .focus-drawer{background:var(--panel)!important;border-top:1px solid var(--line)!important}
+#app .focus-drawer .fd-tabs{gap:6px!important;padding:10px 12px!important}
+#app .focus-drawer .fd-tab{border-radius:999px!important;font-size:12.5px!important;font-weight:560!important;background:transparent!important;color:var(--sub)!important;padding:7px 14px!important;border:0!important}
+#app .focus-drawer .fd-tab.on{background:rgba(255,255,255,.11)!important;color:#fff!important}
+#app .focus-drawer .fd-back,#app .focus-drawer .fd-close{width:34px!important;height:34px!important;border-radius:50%!important;background:rgba(255,255,255,.07)!important;border:0!important;color:#d6d6dc!important}
+#app .focus-drawer .fd-sel{border-radius:999px!important;background:rgba(255,255,255,.08)!important;border:0!important;padding:5px 12px!important;font-size:12px!important}
+#app .focus-toolgrid{gap:10px!important}
+#app .focus-toolgrid .ft-item{border-radius:16px!important;background:rgba(255,255,255,.05)!important;border:0!important;padding:12px 4px!important;font-size:11.5px!important;color:#c8c8d0!important}
+#app .focus-toolgrid .ft-item.on{background:rgba(75,157,255,.16)!important;color:#cfe4ff!important;border:0!important}
+#app .focus-picker .fp-chip{border-radius:999px!important;background:rgba(255,255,255,.07)!important;border:0!important;padding:7px 14px!important;font-size:12.5px!important}
+#app .focus-picker .fp-chip.on{background:var(--accent)!important;color:#fff!important}
+#app .focus-picker .fp-item{border-radius:14px!important;background:rgba(255,255,255,.055)!important;border:0!important;color:#d6d6dc!important;font-size:12px!important}
+#app .focus-picker .fp-item.on{background:rgba(75,157,255,.18)!important;color:#cfe4ff!important}
+
+/* Toast */
+.toast{
+  border:0!important;border-radius:999px!important;padding:12px 22px!important;
+  background:rgba(42,42,48,.92)!important;color:#f5f5f7!important;
+  font-size:13.5px!important;font-weight:540!important;letter-spacing:0!important;
+  box-shadow:0 16px 50px rgba(0,0,0,.5)!important;
+  -webkit-backdrop-filter:saturate(180%) blur(34px);backdrop-filter:saturate(180%) blur(34px);
+}
+
+/* 全局搜索面板 */
+.cmd-mask{background:rgba(0,0,0,.5)!important;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.cmd-panel{background:rgba(28,28,33,.94)!important;border:1px solid rgba(255,255,255,.08)!important;border-radius:24px!important;box-shadow:0 30px 90px rgba(0,0,0,.65)!important}
+.cmd-input{padding:14px 16px!important;border-bottom:1px solid rgba(255,255,255,.07)!important;gap:10px!important}
+.cmd-input input{font-size:15.5px!important}
+.cmd-input button{width:28px!important;height:28px!important;border-radius:50%!important;background:rgba(255,255,255,.09)!important;color:var(--sub)!important}
+.cmd-results{padding:8px!important}
+.cmd-group{padding:10px 10px 5px!important;font-size:11.5px!important;font-weight:600!important;color:var(--sub)!important;letter-spacing:.2px!important}
+.cmd-item{padding:10px 10px!important;border-radius:13px!important;gap:11px!important}
+.cmd-item.sel{background:rgba(75,157,255,.18)!important}
+.cmd-item .ci{flex:0 0 30px!important;height:30px!important;border-radius:9px!important;background:rgba(255,255,255,.07)!important;color:#8cc0ff!important}
+.cmd-item .ct b{font-size:13.5px!important;font-weight:560!important}
+.cmd-item .ct small{font-size:11.5px!important;color:var(--sub)!important}
+.cmd-item .ck{border:0!important;background:rgba(255,255,255,.07)!important;border-radius:999px!important;padding:3px 8px!important;font-size:10.5px!important}
+.cmd-foot{padding:10px 16px!important;border-top:1px solid rgba(255,255,255,.07)!important;font-size:11px!important;color:var(--sub)!important}
+
+/* 简洁模式引导卡 */
+#app #simpleIntro,#simpleIntro{border-radius:24px!important;background:rgba(28,28,33,.94)!important;border:1px solid rgba(255,255,255,.08)!important;box-shadow:0 30px 90px rgba(0,0,0,.65)!important;padding:22px!important}
+#simpleIntro .si-hd b{font-size:16px!important;font-weight:660!important}
+#simpleIntro .si-tx{font-size:13px!important;line-height:1.75!important;color:#c4c4cc!important}
+#simpleIntro .si-tx em{font-style:normal!important;color:#8cc0ff!important;font-weight:560!important}
+#simpleIntro .si-try{border-radius:999px!important;background:var(--accent)!important;color:#fff!important;border:0!important;padding:10px 22px!important;font-weight:620!important;font-size:13px!important}
+#simpleIntro .si-no{border-radius:999px!important;background:rgba(255,255,255,.08)!important;color:#e6e6eb!important;border:0!important;padding:10px 22px!important;font-size:13px!important}
+
+/* 二级页面（设置 / 导出中心 / 说明书…）通用外观 */
+.subpage{background:var(--bg)!important}
+.subpage .sp-head{background:rgba(18,18,21,.86)!important;border-bottom:1px solid var(--line)!important;-webkit-backdrop-filter:saturate(180%) blur(30px);backdrop-filter:saturate(180%) blur(30px);padding:12px 18px!important}
+.subpage .sp-back,.subpage .sp-close{border-radius:999px!important;background:rgba(255,255,255,.08)!important;border:0!important;font-size:13px!important;padding:8px 15px!important;color:#ececf1!important}
+.subpage .sp-titles b{font-size:16px!important;font-weight:640!important;letter-spacing:.1px!important}
+.subpage .sp-titles small{font-size:11.5px!important;color:var(--sub)!important}
+.subpage .sp-body{padding:22px!important}
+.subpage .sp-search{border-radius:14px!important;background:rgba(255,255,255,.07)!important;border:1px solid transparent!important;font-size:14px!important;padding:12px 16px!important}
+.subpage .sp-card,.subpage .sp-list{gap:10px!important}
+.subpage .sp-tile,.subpage .sp-line,.subpage .sp-chapter,.subpage .sp-toc{
+  border-radius:18px!important;background:rgba(255,255,255,.055)!important;border:0!important;box-shadow:none!important;
+}
+.subpage .sp-tile{padding:16px!important}
+.subpage .sp-tile:hover{background:rgba(255,255,255,.1)!important}
+.subpage .sp-tile b{font-size:14px!important;font-weight:600!important}
+.subpage .sp-tile small{font-size:12px!important;color:var(--sub)!important;line-height:1.6!important}
+.subpage .sp-chapter h3{color:#8cc0ff!important;font-size:15px!important;letter-spacing:0!important}
+.subpage .sp-chapter p{font-size:13px!important;line-height:1.9!important;color:#d0d0d8!important}
+.subpage .sp-btn,.subpage .sp-back{border-radius:999px!important;border:0!important;background:rgba(255,255,255,.08)!important;padding:9px 16px!important;font-size:12.5px!important}
+.subpage .sp-btn.primary{background:var(--accent)!important;color:#fff!important}
+
+/* 通用：其它面板里零散的小卡片统一去框 */
+#app #panel .layer{border-radius:16px!important;background:rgba(255,255,255,.055)!important;border:0!important}
+#app #panel .fsearch input{border-radius:12px!important;background:rgba(255,255,255,.07)!important;border:0!important}
+#app #panel .fitem{border-radius:14px!important}
+#app #panel .fitem.active{border-color:var(--accent)!important}
+#app #panel .dir-wrap,#app #panel .zone-card,#app #panel .preset-card{border-radius:16px!important;background:rgba(255,255,255,.055)!important;border:0!important}
+/* ================= 第二轮：扁平分组 + 滤镜页 + 细节 ================= */
+/* 滚动条：细、暗、不抢眼 */
+#app ::-webkit-scrollbar,#app::-webkit-scrollbar{width:6px;height:6px}
+#app ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:999px}
+#app ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.26)}
+#app ::-webkit-scrollbar-track{background:transparent}
+
+/* 去掉「01 / 02」编号卡片：面板回到扁平的分组列表 */
+#app #panel>.sec,#app .panel>.sec,#app .fb-body>.sec{
+  background:none!important;border:0!important;border-radius:0!important;
+  padding:0!important;margin:0 0 24px!important;box-shadow:none!important;
+  counter-increment:none!important;
+}
+#app #panel .sec-h{
+  display:flex!important;align-items:center!important;gap:8px!important;
+  border-bottom:0!important;padding-bottom:0!important;margin:0 2px 10px!important;
+  font-size:12.5px!important;font-weight:620!important;letter-spacing:.1px!important;
+  text-transform:none!important;color:var(--sub)!important;opacity:1!important;
+}
+#app #panel .sec-h::before{display:none!important;content:none!important}
+
+/* chips 允许换行，不把最后一项裁掉 */
+#app .chips{flex-wrap:wrap!important;overflow-x:visible!important}
+#app .plate-chips{flex-wrap:wrap!important}
+
+/* 滤镜层卡片 */
+#app .layer{background:rgba(255,255,255,.055)!important;border:0!important;border-radius:18px!important;padding:14px!important;gap:10px!important;box-shadow:none!important}
+#app .layer.on{background:rgba(255,255,255,.055)!important;border:0!important}
+#app .layer .ln{font-size:14px!important;font-weight:620!important;color:#fff!important;letter-spacing:0!important}
+#app .layer .ls{font-size:11.5px!important;color:var(--sub)!important;margin-top:3px!important}
+#app .layer .btn.sm{border-radius:999px!important;padding:8px 12px!important;font-size:12px!important;background:rgba(255,255,255,.09)!important;font-weight:560!important}
+#app .layer .btn.accent.sm{background:var(--accent)!important;color:#fff!important}
+#app .layer .layer-bot{gap:7px!important}
+#app .layer .layer-top{gap:7px!important}
+
+/* 每排数量选择条 */
+#app .fcol-wrap{margin:0 0 4px!important;padding:0 2px!important}
+#app .fcol-open{border-radius:999px!important;background:rgba(255,255,255,.07)!important;border:0!important;height:30px!important;font-size:12px!important;color:#c8c8d0!important;padding:0 13px!important;font-weight:540!important}
+#app .fcol-note{font-size:11.5px!important;color:var(--sub)!important;opacity:.85!important}
+#app .fcol-drawer{padding:10px 2px 8px!important}
+#app .fcols-b{border-radius:999px!important;border:0!important;background:rgba(255,255,255,.08)!important;height:28px!important;min-width:34px!important;font-size:12px!important;color:#d6d6dc!important}
+#app .fcols-b.on{background:var(--accent)!important;color:#fff!important;font-weight:620!important}
+#app .fcols-lab{font-size:12px!important;color:var(--sub)!important}
+#app .fcols-tip{font-size:11px!important;color:var(--sub)!important;line-height:1.55!important;opacity:.8!important}
+
+/* 搜索框 / 更多 */
+#app .fsearch{gap:8px!important;margin-bottom:10px!important}
+#app .fsearch input{height:42px!important;border-radius:14px!important;background:rgba(255,255,255,.07)!important;border:0!important;font-size:13.5px!important;padding:0 14px!important;color:#fff!important}
+#app .fsearch input::placeholder{color:#7a7a83!important}
+#app .fmore>summary{height:42px!important;min-width:42px!important;border-radius:14px!important;background:rgba(255,255,255,.07)!important;border:0!important;display:grid!important;place-items:center!important;color:#d6d6dc!important;font-size:16px!important}
+#app .fmore-body .btn{margin-top:6px!important}
+
+/* 当前滤镜卡 */
+#app .fcur{background:rgba(255,255,255,.055)!important;border:0!important;border-radius:18px!important;padding:12px!important;gap:12px!important;margin-bottom:10px!important;box-shadow:none!important}
+#app .fcur-img{width:48px!important;height:48px!important;border-radius:12px!important}
+#app .fcur-txt b{font-size:11px!important;color:var(--sub)!important;font-weight:540!important;letter-spacing:0!important}
+#app .fcur-name{font-size:15px!important;font-weight:620!important;color:#fff!important}
+#app .fcur-meta{font-size:11.5px!important;color:var(--accent)!important;font-weight:540!important}
+#app .fcur-reset{background:rgba(255,255,255,.09)!important;border:0!important;border-radius:999px!important;padding:8px 14px!important;font-size:12px!important;font-weight:540!important;color:#e6e6eb!important}
+
+/* 推荐区 */
+#app .reco-box{background:rgba(255,255,255,.055)!important;border:0!important;border-radius:18px!important;padding:14px!important;margin:0 0 14px!important;box-shadow:none!important}
+#app .reco-hd b{font-size:14px!important;font-weight:640!important;color:#8cc0ff!important;letter-spacing:0!important}
+#app .reco-tag{font-size:11.5px!important;color:var(--sub)!important;line-height:1.5!important}
+#app .reco-redo,#app .reco-shuffle,#app .reco-toggle{border-radius:999px!important;background:rgba(255,255,255,.08)!important;color:#d6d6dc!important;font-size:12px!important;padding:6px 12px!important;border:0!important;font-weight:540!important}
+#app .reco-why{font-size:10.5px!important;color:var(--sub)!important}
+
+/* 滤镜 / 风格卡片 */
+#app .fitem{border:0!important;border-radius:14px!important;background:rgba(255,255,255,.055)!important;overflow:hidden!important;box-shadow:none!important;transition:transform .16s,background .16s!important}
+#app .fitem:active{transform:scale(.97)}
+#app .fitem img{border-radius:0!important;background:#24242a!important}
+#app .fitem span{font-size:11.5px!important;padding:7px 2px 8px!important;color:#d6d6dc!important;letter-spacing:0!important;font-weight:520!important}
+#app .fitem.active{box-shadow:0 0 0 2.5px var(--accent)!important;border:0!important}
+#app .fitem.active span{color:#fff!important;font-weight:600!important}
+#app .fstar,.fitem i.fdel{background:rgba(0,0,0,.42)!important;border-radius:50%!important}
+#app .fcat-card{border:0!important;border-radius:16px!important;overflow:hidden!important;box-shadow:none!important;border-color:transparent!important}
+#app .fcat-card:hover{box-shadow:0 0 0 2px rgba(120,180,255,.5)!important;border-color:transparent!important}
+#app .fcat-lab b{font-weight:640!important;letter-spacing:0!important;font-size:13.5px!important}
+#app .frow-h{font-size:12.5px!important;font-weight:600!important;color:var(--sub)!important;margin:16px 2px 9px!important;letter-spacing:.1px!important}
+#app .frow-h small{font-size:11.5px!important;color:#7c7c85!important}
+
+/* ================= 第三轮：移动端适配 + 读数/细部修正 ================= */
+/* 读数：不再做成一个个小底块，改成干净的标签 + 数字 */
+#app .readout span{background:transparent!important;padding:2px 0!important;border-radius:0!important;gap:7px!important;display:inline-flex!important;align-items:baseline!important}
+#app .readout b{font-size:13px!important;font-weight:640!important}
+#app .pad-side .readout{flex-direction:column!important;align-items:flex-start!important;gap:6px!important}
+#app .pad-side .readout span{display:flex!important;justify-content:space-between!important;gap:10px!important;min-width:0}
+
+/* pm-info-btn 保持正圆 */
+#app .pm-info-btn{flex:0 0 22px!important;min-width:22px!important;height:22px!important;line-height:22px!important;padding:0!important;display:grid!important;place-items:center!important}
+
+@media(max-width:520px){
+  /* 画布底部：缩放条与并入的对比按钮，压缩尺寸，绝不重叠 */
+  #app .zoomctl{left:10px!important;bottom:10px!important;padding:4px 6px!important;gap:1px!important;max-width:calc(100% - 20px)!important}
+  #app .zoomctl button{width:28px!important;height:28px!important;font-size:14px!important}
+  #app .zoomctl span{min-width:36px!important;font-size:11.5px!important}
+  #app .zoomctl button.wide{padding:0 8px!important;font-size:11.5px!important}
+  #app .cmp{right:10px!important;bottom:10px!important;padding:9px 15px!important;font-size:12.5px!important}
+  #app .cmp.in-zoom{
+    position:static!important;right:auto!important;bottom:auto!important;
+    flex:0 0 34px!important;width:34px!important;height:34px!important;
+    min-width:34px!important;min-height:34px!important;padding:0!important;margin:0 0 0 2px!important;
+    border-radius:50%!important;display:grid!important;place-items:center!important;
+    font-size:0!important;background:rgba(255,255,255,.09)!important;box-shadow:none!important;
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  }
+  #app .cmp.in-zoom::before{content:"◐";font-size:17px!important;color:#fff!important;line-height:1!important}
+  #app .cmp.in-zoom.on{background:var(--accent)!important}
+
+  /* 手机端标题略收 */
+  #app .panel-head h2{font-size:24px!important}
+  #app .panel{padding:8px 14px 28px!important}
+  #app .tools{margin:6px 10px 6px!important}
+  #app #hist{right:12px!important;top:64px!important;width:104px!important;height:44px!important}
+
+  /* toast 手机端别太大 */
+  .toast{font-size:12.5px!important;padding:10px 16px!important;max-width:88vw!important;white-space:normal!important;text-align:center!important}
+  .cmd-panel{border-radius:22px!important}
+}
+
+/* ================= 第四轮：滚动条 / 细节收口 ================= */
+html ::-webkit-scrollbar{width:6px;height:6px}
+html ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:999px}
+html ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.28)}
+html ::-webkit-scrollbar-track{background:transparent}
+.cmd-results,.export-menu,.tb-menu,.more-menu,.sp-body,.sp-toc{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
+.cmd-results::-webkit-scrollbar,.export-menu::-webkit-scrollbar,.tb-menu::-webkit-scrollbar,.more-menu::-webkit-scrollbar,.sp-body::-webkit-scrollbar,.sp-toc::-webkit-scrollbar{width:6px;height:6px}
+.cmd-results::-webkit-scrollbar-thumb,.export-menu::-webkit-scrollbar-thumb,.tb-menu::-webkit-scrollbar-thumb,.more-menu::-webkit-scrollbar-thumb,.sp-body::-webkit-scrollbar-thumb,.sp-toc::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:999px}
+.cmd-results::-webkit-scrollbar-track,.export-menu::-webkit-scrollbar-track,.tb-menu::-webkit-scrollbar-track,.more-menu::-webkit-scrollbar-track,.sp-body::-webkit-scrollbar-track,.sp-toc::-webkit-scrollbar-track{background:transparent}
+
+/* 消除引擎分段：字号略小保证完整显示 */
+#app .heal-card .hc-engine button{font-size:11px!important;letter-spacing:-.2px!important;padding:0 4px!important}
+
+/* 菜单里小图标色调统一 */
+#app .tb-menu .tbm-page i{color:#8cc0ff!important}
+
+/* 键盘焦点（命令面板输入）柔和一些 */
+.cmd-input input:focus-visible{outline:none!important}
+.cmd-input:focus-within{box-shadow:inset 0 -1px 0 rgba(75,157,255,.55)!important}
+
+/* 顶部 toast 在桌面不压住居中标题：保持顶部细胶囊，但限制宽度 */
+.toast{max-width:min(420px,86vw)!important;text-align:center!important;line-height:1.45!important}
+
+/* 读数条：去蓝底数字胶囊，改成干净的三行数据 */
+#app .pad-readout{background:rgba(255,255,255,.05)!important;border:0!important;border-radius:16px!important;padding:8px 10px!important;box-shadow:none!important}
+#app .pad-readout span{padding:6px 0!important;border-bottom:1px solid rgba(255,255,255,.06)!important;align-items:center!important}
+#app .pad-readout span:last-child{border-bottom-color:transparent!important}
+#app .pad-readout i{font-size:11px!important;color:var(--sub)!important;letter-spacing:0!important}
+#app .pad-readout b{background:transparent!important;padding:0!important;border-radius:0!important;min-width:0!important;font-size:13px!important;font-weight:640!important;color:#fff!important}
+
+/* ==================================================================
+   第六轮 · 灵动：克制的弹性动效系统
+   全部只做透明 / 位移 / 缩放，不改布局；支持减弱动态效果时自动关闭。
+   ================================================================== */
+:root{
+  --mo-spring:cubic-bezier(.34,1.56,.64,1);
+  --mo-soft:cubic-bezier(.32,.72,0,1);
+  --mo-ease:cubic-bezier(.22,.8,.28,1);
+}
+
+/* ── 标签栏：选中块弹一下、图标回弹、底部小横线展开 ── */
+#app .tool{transition:background .22s var(--mo-ease),color .22s var(--mo-ease),transform .34s var(--mo-spring)!important}
+#app .tool i{transition:transform .38s var(--mo-spring),color .22s var(--mo-ease)!important}
+#app .tool:hover i{transform:translateY(-1.5px) scale(1.07)}
+#app .tool:active i{transform:scale(.86)}
+#app .tool.active{animation:tabPop .42s var(--mo-spring) backwards}
+@keyframes tabPop{0%{transform:scale(.9)}55%{transform:scale(1.045)}100%{transform:scale(1)}}
+#app .tool.active i{animation:iconPop .5s var(--mo-spring) backwards}
+@keyframes iconPop{0%{transform:scale(.72) rotate(-8deg)}60%{transform:scale(1.12) rotate(3deg)}100%{transform:scale(1) rotate(0)}}
+#app .tool.active::after{
+  content:"";position:absolute;left:50%;bottom:4px;width:12px;height:2.5px;border-radius:99px;
+  background:#7fb6ff;transform:translateX(-50%);pointer-events:none;
+  animation:tabLine .45s var(--mo-spring) backwards;
+}
+@keyframes tabLine{0%{width:0;opacity:0}100%{width:12px;opacity:1}}
+
+/* ── 面板切换：整体轻淡入 + 子块依次上浮（只在换工具时，刷新重建由 .no-anim 抑制） ── */
+#panel.anim-in{animation:panelIn .28s var(--mo-ease) backwards!important}
+@keyframes panelIn{from{opacity:0}to{opacity:1}}
+#panel.anim-in > *{animation:riseIn .52s var(--mo-soft) backwards}
+#panel.anim-in > *:nth-child(1){animation-delay:.04s}
+#panel.anim-in > *:nth-child(2){animation-delay:.08s}
+#panel.anim-in > *:nth-child(3){animation-delay:.12s}
+#panel.anim-in > *:nth-child(4){animation-delay:.16s}
+#panel.anim-in > *:nth-child(5){animation-delay:.20s}
+#panel.anim-in > *:nth-child(6){animation-delay:.23s}
+#panel.anim-in > *:nth-child(7){animation-delay:.26s}
+#panel.anim-in > *:nth-child(n+8){animation-delay:.28s}
+@keyframes riseIn{from{opacity:0;transform:translateY(13px) scale(.985)}to{opacity:1;transform:none}}
+#panel.anim-in .panel-head h2::after{animation:barGrow .55s var(--mo-spring) .1s backwards}
+@keyframes barGrow{from{width:0;opacity:0}to{width:26px;opacity:1}}
+
+/* ── 通用按压 / 悬停：弹性回弹 ── */
+#app .btn,#app .tbtn,#app .iconbtn,#app .help-btn,#app .add-btn,#app .chip,
+#app .hc-btn,#app .hc-stepper,#app .hc-engine button,#app .hc-exit,.heal-go,#app .heal-go,
+#app .crop-btn,#app .ep-act,#app .ep-close,#app .more-item,#app .tbm-item,#app .tbm-page,
+#app .em-item,#app .fcols-b,#app .reco-redo,#app .reco-shuffle,#app .reco-toggle,#app .fcur-reset,
+#app .fp-chip,#app .fp-item,#app .ft-item,#app .fd-tab,#app .gh-ok,#app .si-try,#app .si-no,
+#app .fmore>summary,#app .ic-close,#app .zoomctl button,#app .cmp,#app .fitem,#app .fcat-card{
+  transition:transform .38s var(--mo-spring),background .2s var(--mo-ease),color .2s var(--mo-ease),box-shadow .25s var(--mo-ease),border-color .2s!important;
+}
+#app .btn:active,#app .tbtn:active,#app .iconbtn:active,#app .help-btn:active,#app .chip:active,
+#app .hc-btn:active,#app .hc-stepper:active,#app .hc-engine button:active,#app .hc-exit:active,
+#app .heal-go:active,#app .crop-btn:active,#app .ep-act:active,#app .ep-close:active,
+#app .em-item:active,#app .fcols-b:active,#app .reco-redo:active,#app .reco-shuffle:active,#app .reco-toggle:active,
+#app .fcur-reset:active,#app .fp-chip:active,#app .fp-item:active,#app .ft-item:active,#app .fd-tab:active,
+#app .gh-ok:active,#app .si-try:active,#app .si-no:active,#app .fmore>summary:active,#app .ic-close:active,
+#app .more-item:active,#app .tbm-item:active,#app .tbm-page:active,#app .zoomctl button:active,#app .cmp:active{
+  transform:scale(.93);
+}
+#app .iconbtn:active{transform:scale(.88)}
+#app .zoomctl button:active{transform:scale(.85)}
+#app .tbtn:hover,#app .iconbtn:hover{transform:translateY(-1px)}
+#app .tbtn:active,#app .iconbtn:active{transform:scale(.94)}
+#app .btn:hover,#app .hc-btn:hover,#app .crop-btn:hover{transform:translateY(-1px)}
+#app .add-btn:hover,#app .more-item:hover{transform:translateY(-2.5px)}
+#app .add-btn:hover i{transform:scale(1.09) rotate(-4deg)}
+#app .add-btn i{transition:transform .42s var(--mo-spring),background .2s,color .2s!important}
+#app .add-btn:active{transform:scale(.94)}
+#app .more-item:hover i{transform:translateY(-1.5px) scale(1.12)}
+#app .more-item i{transition:transform .42s var(--mo-spring)!important}
+#app .chip:hover{transform:translateY(-1px)}
+#app .chip:active{transform:scale(.93)}
+#app .help-btn:hover{transform:scale(1.07)}
+#app .em-item:hover b{letter-spacing:.1px}
+#app .em-item:hover>i{transform:scale(1.08) rotate(-3deg)}
+#app .em-item>i{transition:transform .42s var(--mo-spring)!important}
+
+/* ── 滤镜卡 / 风格卡：悬停放大图片、按下回弹 ── */
+#app .fitem img{transition:transform .55s var(--mo-soft)!important}
+#app .fitem:hover img{transform:scale(1.06)}
+#app .fitem:active{transform:scale(.965)}
+#app .fcat-card:active{transform:scale(.97)}
+#app .fcat-card::after{transition:opacity .3s}
+#app .fcat-card:hover::after{opacity:.72}
+
+/* ── 滑杆：圆钮悬停放大、按住再放大并泛光 ── */
+#app input[type=range]{cursor:pointer}
+#app input[type=range]::-webkit-slider-thumb{
+  transition:transform .24s var(--mo-spring),box-shadow .24s var(--mo-ease)!important;
+}
+#app input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.1)}
+#app input[type=range]:active::-webkit-slider-thumb{
+  transform:scale(1.28);
+  box-shadow:0 2px 8px rgba(0,0,0,.5),0 0 0 7px rgba(75,157,255,.22)!important;
+}
+#app input[type=range]::-moz-range-thumb{transition:transform .24s var(--mo-spring),box-shadow .24s!important}
+#app input[type=range]:hover::-moz-range-thumb{transform:scale(1.1)}
+#app input[type=range]:active::-moz-range-thumb{transform:scale(1.28)}
+
+/* ── 调色盘：白点呼吸光环，按住盘面白点放大 ── */
+#app .pad .knob{animation:knobHalo 2.8s ease-in-out infinite!important;transition:transform .34s var(--mo-spring)!important}
+@keyframes knobHalo{
+  0%,100%{box-shadow:0 2px 10px rgba(0,0,0,.45),0 0 0 5px rgba(75,157,255,.20)}
+  50%{box-shadow:0 2px 10px rgba(0,0,0,.45),0 0 0 9px rgba(75,157,255,.08)}
+}
+#app .pad:active .knob{transform:scale(1.2)!important}
+
+/* ── 弹层 / 菜单：各自从所属角落弹出 ── */
+#app .tb-menu.show{animation:menuDrop .36s var(--mo-spring) backwards!important;transform-origin:top left}
+@keyframes menuDrop{from{opacity:0;transform:translateY(-12px) scale(.95)}to{opacity:1;transform:none}}
+#app .export-menu.show{animation:menuPop .36s var(--mo-spring) backwards!important;transform-origin:top right}
+@keyframes menuPop{from{opacity:0;transform:translateY(-10px) scale(.92)}to{opacity:1;transform:none}}
+#app .more-menu.show{animation:menuUp .4s var(--mo-spring) backwards!important;transform-origin:bottom center}
+@keyframes menuUp{from{opacity:0;transform:translateY(22px) scale(.96)}to{opacity:1;transform:none}}
+.cmd-mask.show .cmd-panel{animation:cmdDrop .42s var(--mo-spring) backwards!important}
+@keyframes cmdDrop{from{opacity:0;transform:translateY(-16px) scale(.955)}to{opacity:1;transform:none}}
+.cmd-mask.show{animation:cmdMaskIn .22s var(--mo-ease) backwards}
+.subpage.show{animation:pageRise .48s var(--mo-soft) backwards!important}
+@keyframes pageRise{from{opacity:0;transform:translateY(24px) scale(.992)}to{opacity:1;transform:none}}
+
+/* Toast：轻弹 + 柔和淡入 */
+.toast.show{animation:toastPop .5s var(--mo-spring) backwards!important}
+@keyframes toastPop{
+  0%{opacity:0;transform:translateX(-50%) translateY(-12px) scale(.9)}
+  100%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}
+}
+
+/* ── 消除卡：滑入 + 圆点呼吸 + 主按钮发光 ── */
+#app .heal-card{animation:healIn .55s var(--mo-spring) backwards}
+@keyframes healIn{from{opacity:0;transform:translateY(16px) scale(.955)}to{opacity:1;transform:none}}
+#app .heal-card .hc-dot{animation:dotPulse 2.2s ease-in-out infinite!important}
+@keyframes dotPulse{0%,100%{box-shadow:0 0 0 0 rgba(75,157,255,.55)}55%{box-shadow:0 0 0 7px rgba(75,157,255,0)}}
+#app .heal-card .heal-go:not(.wait){animation:goGlow 2.6s ease-in-out infinite!important}
+@keyframes goGlow{
+  0%,100%{box-shadow:0 10px 26px rgba(28,124,255,.34)}
+  50%{box-shadow:0 12px 34px rgba(28,124,255,.52)}
+}
+
+/* ── 大图导入卡（仅桌面，带居中位移） ── */
+@media(min-width:900px){
+  #app .import-card{animation:cardUp .62s var(--mo-spring) backwards!important}
+  @keyframes cardUp{from{opacity:0;transform:translate(-50%,-46%) scale(.93)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+}
+/* 折叠区展开的内容淡入 */
+#app details[open]>.pm-body,#app details[open]>.plate-fold-body,#app details[open]>.fb-body{animation:unfold .34s var(--mo-soft) backwards}
+@keyframes unfold{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+
+/* ── 减弱动态效果：全部关掉 ── */
+@media (prefers-reduced-motion:reduce){
+  #app *,#app *::before,#app *::after,.toast,.cmd-mask,.cmd-mask *,.subpage,.subpage *{animation:none!important;transition:none!important}
+}
+html[data-motion="off"] #app *,html[data-motion="off"] #app *::before,html[data-motion="off"] #app *::after,
+html[data-motion="off"] .toast,html[data-motion="off"] .cmd-mask *,html[data-motion="off"] .subpage *{animation:none!important;transition:none!important}
 
 </style>
 <script>
