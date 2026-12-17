@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.1.1">
+<meta name="iris-version" content="2.1.2">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -14667,7 +14667,9 @@ function elMetrics(el,x,U){
     if(!pts.length) return {w:0,h:0};
     let a=1,b=0,c=1,d=0;
     pts.forEach(p=>{a=Math.min(a,p[0]);b=Math.max(b,p[0]);c=Math.min(c,p[1]);d=Math.max(d,p[1]);});
-    return {w:(b-a)*ux,h:(d-c)*uy};
+    /* 2.1.2 · 包围盒必须算上笔刷粗细（线宽一半在两侧）+ 缩放，否则选中框永远比笔迹小一圈 */
+    const pad=(el.width||.008)*ux*sc;
+    return {w:(b-a)*ux*sc+pad,h:(d-c)*uy*sc+pad};
   }
   if(el.type==='sticker') return {w:.18*ux*sc,h:.18*uy*sc};
   if(el.type==='shape') return {w:.34*ux*sc,h:.24*uy*sc};
@@ -14678,6 +14680,19 @@ function elMetrics(el,x,U){
   try{ x.letterSpacing='0px'; }catch(e){}
   x.restore();
   return {w:mw+fs*.5,h:lines.length*fs*elLineHeight(el)+fs*.42};
+}
+/* 2.1.2 · 涂鸦元素的屏幕包围盒（画布内像素坐标）：以笔迹 bbox 中心为锚，并把笔宽
+   （线宽一半）算进去。以前选中框写死画在照片正中 qToScreen(el.x,el.y)、也不管笔刷粗细，
+   所以「画在哪框都不在笔迹上、框也不包住笔迹」。 */
+function drawBoxPx(el){
+  const pts=el.pts||[]; if(!pts.length) return null;
+  const A=qToScreen(0,0), B=qToScreen(1,1), ux=B[0]-A[0], uy=B[1]-A[1], sc=el.scale||1;
+  let a=1,b=0,c=1,d=0;
+  for(let i=0;i<pts.length;i++){ const p=pts[i];
+    if(p[0]<a)a=p[0]; if(p[0]>b)b=p[0]; if(p[1]<c)c=p[1]; if(p[1]>d)d=p[1]; }
+  const pad=Math.max(1,(el.width||.008)*ux*sc/2);
+  return {cx:A[0]+((a+b)/2)*ux, cy:A[1]+((c+d)/2)*uy,
+    hw:((b-a)*ux*sc)/2+pad, hh:((d-c)*uy*sc)/2+pad};
 }
 function shapePath(x,el,w,h){
   const k=el.shape||'round';
@@ -14722,9 +14737,16 @@ function drawEl(x,el,U,q2px){
   if(el.type==='draw'){
     const pts=el.pts||[];
     if(pts.length>1){
-      x.strokeStyle=el.color||'#ff453a'; x.lineWidth=Math.max(1,(el.width||.008)*unit*sc);
+      /* 2.1.2 · 涂鸦也吃 rot / scale：绕自己笔迹的包围盒中心变换（以前这两个字段存了却从不生效，
+         所以拖「旋转 / 缩放」手柄时框在转、笔迹纹丝不动）。笔宽只随 scale 缩放一次。 */
+      let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+      const px=pts.map(p=>{ const q=q2px(p[0],p[1]);
+        if(q[0]<x0)x0=q[0]; if(q[0]>x1)x1=q[0]; if(q[1]<y0)y0=q[1]; if(q[1]>y1)y1=q[1]; return q; });
+      const cx=(x0+x1)/2, cy=(y0+y1)/2;
+      x.translate(cx,cy); x.rotate(el.rot||0); x.scale(sc,sc); x.translate(-cx,-cy);
+      x.strokeStyle=el.color||'#ff453a'; x.lineWidth=Math.max(1,(el.width||.008)*unit);
       x.lineCap='round'; x.lineJoin='round'; x.beginPath();
-      pts.forEach((p,i)=>{ const q=q2px(p[0],p[1]); i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]); });
+      px.forEach((q,i)=>{ i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]); });
       x.stroke();
     }
     x.restore(); return;
@@ -14830,8 +14852,15 @@ function paintBrushCursor(x,W,H,size,feather){
 function paintSelection(x,W,H){
   const el=state.elements.find(e=>e.id===selElId);
   if(!el||el.on===false) return;
-  const m=elMetrics(el,x,photoUnits()), c=qToScreen(el.x,el.y);
-  const hw=m.w/2+8, hh=m.h/2+8;
+  /* 2.1.2 · 涂鸦的选中框用笔迹自己的包围盒中心（以前错用了照片中心的 el.x/el.y） */
+  let c, hw, hh;
+  if(el.type==='draw'){
+    const bx=drawBoxPx(el); if(!bx) return;
+    c=[bx.cx,bx.cy]; hw=bx.hw+8; hh=bx.hh+8;
+  } else {
+    const m=elMetrics(el,x,photoUnits());
+    c=qToScreen(el.x,el.y); hw=m.w/2+8; hh=m.h/2+8;
+  }
   x.save();x.translate(c[0],c[1]);x.rotate(el.rot||0);
   x.strokeStyle='#7ba7ff';x.lineWidth=1.5;x.setLineDash([5,4]);
   x.strokeRect(-hw,-hh,hw*2,hh*2);x.setLineDash([]);
@@ -17416,9 +17445,25 @@ function localPoint(el,cx,cy){
   const dx=cx-c[0], dy=cy-c[1];
   return {x:dx*Math.cos(a)-dy*Math.sin(a),y:dx*Math.sin(a)+dy*Math.cos(a),c};
 }
+/* 2.1.2 · 涂鸦笔迹点经过 rot / scale 后的客户端坐标（与 drawEl 的变换完全一致：绕包围盒中心） */
+function drawPtClient(el,qx,qy,bx){
+  bx=bx||drawBoxPx(el); if(!bx) return qToClient(qx,qy);
+  const r=stageRect(), C=[r.left+bx.cx, r.top+bx.cy], P=qToClient(qx,qy);
+  const sc=el.scale||1, a=el.rot||0, dx=(P[0]-C[0])*sc, dy=(P[1]-C[1])*sc;
+  return [C[0]+dx*Math.cos(a)-dy*Math.sin(a), C[1]+dx*Math.sin(a)+dy*Math.cos(a)];
+}
 function hitHandle(cx,cy){
   const el=selEl(); if(!el||tool!=='elements') return null;
-  const p=localPoint(el,cx,cy), m=elMetrics(el,ov.getContext('2d'),photoUnits());
+  let p, m;
+  if(el.type==='draw'){
+    /* 2.1.2 · 涂鸦手柄跟着笔迹走：中心 = 笔迹包围盒中心，尺寸 = 含笔宽的包围盒 */
+    const bx=drawBoxPx(el); if(!bx) return null;
+    const r=stageRect(), c=[r.left+bx.cx,r.top+bx.cy], a=-(el.rot||0), dx=cx-c[0], dy=cy-c[1];
+    p={x:dx*Math.cos(a)-dy*Math.sin(a), y:dx*Math.sin(a)+dy*Math.cos(a)};
+    m={w:bx.hw*2, h:bx.hh*2};
+  } else {
+    p=localPoint(el,cx,cy); m=elMetrics(el,ov.getContext('2d'),photoUnits());
+  }
   const hw=m.w/2+8, hh=m.h/2+8;
   const d=(hx,hy)=>Math.hypot(p.x-hx,p.y-hy)<=23;
   if(d(-hw,-hh)) return 'delete';
@@ -17426,14 +17471,19 @@ function hitHandle(cx,cy){
   if(d(hw,hh)) return 'scale';
   return null;
 }
+function elCenterClient(el){
+  if(el.type==='draw'){ const bx=drawBoxPx(el); if(bx){ const r=stageRect(); return [r.left+bx.cx, r.top+bx.cy]; } }
+  return qToClient(el.x,el.y);
+}
 function hitEl(cx,cy){
   for(let i=state.elements.length-1;i>=0;i--){
     const el=state.elements[i]; if(el.on===false) continue;
     const U=photoUnits(), p=localPoint(el,cx,cy), m=elMetrics(el,ov.getContext('2d'),U);
     if(el.type==='draw'){
-      const pts=el.pts||[], tol=Math.max(14,(el.width||.008)*U[0]*2+10);
+      const pts=el.pts||[], bx=drawBoxPx(el);
+      const tol=Math.max(14,(el.width||.008)*U[0]*(el.scale||1)+10);
       for(let j=0;j<pts.length;j++){
-        const q=qToClient(pts[j][0],pts[j][1]);
+        const q=drawPtClient(el,pts[j][0],pts[j][1],bx);
         if(Math.hypot(cx-q[0],cy-q[1])<=tol) return el;
       }
       continue;
@@ -17517,7 +17567,7 @@ function elPointerDown(e){
     }
     elDrag={mode:h,id:el.id,before,sx:cx,sy:cy,
       start:{scale:el.scale||1,rot:el.rot||0},
-      center:qToClient(el.x,el.y)};
+      center:elCenterClient(el)};
     capturePointer(stage,e);
     return true;
   }
@@ -17539,7 +17589,11 @@ function elPointerDown(e){
     if(hit0){
       selElId=hit0.id; activeFxId=null;
       const before=JSON.stringify(state), q=screenToQ(cx,cy);
-      elDrag={mode:'move',id:hit0.id,before,dx:q[0]-hit0.x,dy:q[1]-hit0.y};
+      /* 2.1.2 · 涂鸦按「点坐标整体平移」来拖：以前套用 el.x/el.y 的移动逻辑，
+         但涂鸦画在 pts 上，于是拖了等于没拖。 */
+      elDrag=hit0.type==='draw'
+        ? {mode:'move',id:hit0.id,before,q0:q,basePts:(hit0.pts||[]).map(p=>[p[0],p[1]])}
+        : {mode:'move',id:hit0.id,before,dx:q[0]-hit0.x,dy:q[1]-hit0.y};
       capturePointer(stage,e);
       render(); buildPanel(true); scrollToSelected();
       return true;
@@ -17597,7 +17651,13 @@ function elPointerMove(e){
   if(!el) return true;
   if(elDrag.mode==='move'){
     const q=screenToQ(e.clientX,e.clientY);
-    el.x=clamp(q[0]-elDrag.dx,-.2,1.2); el.y=clamp(q[1]-elDrag.dy,-.2,1.2);
+    if(el.type==='draw'&&elDrag.basePts){
+      /* 2.1.2 · 涂鸦：整条笔迹按两点位移平移（以前直接写 el.x/el.y，画面上根本不动） */
+      const mx=q[0]-elDrag.q0[0], my=q[1]-elDrag.q0[1];
+      el.pts=elDrag.basePts.map(bp=>[bp[0]+mx,bp[1]+my]);
+    } else {
+      el.x=clamp(q[0]-elDrag.dx,-.2,1.2); el.y=clamp(q[1]-elDrag.dy,-.2,1.2);
+    }
   } else if(elDrag.mode==='scale'){
     const c=elDrag.center, d0=Math.hypot(elDrag.sx-c[0],elDrag.sy-c[1])||1;
     const d=Math.hypot(e.clientX-c[0],e.clientY-c[1]);
@@ -23696,6 +23756,8 @@ function buildElements(p){
     ops.append(
       button('复制',()=>mutate(()=>{
         const c={...deep(el),id:'el'+Date.now()+Math.random().toString(36).slice(2,6),x:clamp(el.x+.04,.05,.95),y:clamp(el.y+.04,.05,.95)};
+        /* 2.1.2 · 涂鸦按点坐标平移一份副本，否则复制出来与原件完全重合、看着像没复制 */
+        if(c.type==='draw'&&Array.isArray(c.pts)) c.pts=c.pts.map(p=>[p[0]+.04,p[1]+.04]);
         state.elements.push(c); selElId=c.id; buildPanel(true);
       }),'sm'),
       button(el.on===false?'显示':'隐藏',()=>set('on',el.on===false),'sm'),
