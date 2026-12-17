@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.1">
+<meta name="iris-version" content="2.2.2">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -21808,7 +21808,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.1';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.2';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -22291,6 +22291,30 @@ async function irisRunUpdate(btn,deep){
     toast(irisUpdateStateLabel(out.status));
   }finally{ btn.textContent=old; btn.disabled=false; }
 }
+/* 一键应用：用户主动点按后下载线上完整 HTML，校验版本后原地切换。
+   不写文件、不执行未校验内容；只接受版本号不低于远端的完整页面。 */
+async function irisApplyRemoteUpdate(btn){
+  if(IRIS_UPD_BUSY) return;
+  const remote=(IRIS_UPD_LAST&&IRIS_UPD_LAST.remote)||'';
+  const U=irisRepoUrls(IRIS_UPD_CFG);
+  const old=btn.textContent;
+  btn.textContent='正在下载新版页面…'; btn.disabled=true;
+  try{
+    const q=await irisFetch(U.page,{timeout:60000});
+    const t=q.text||'';
+    const m=t.match(/<meta\s+name=["']iris-version["']\s+content=["']([^"']+)["']/i);
+    if(!q.res.ok||t.length<200000||!m||!m[1]) throw new Error('下载的页面不完整');
+    if(remote&&irisSemverCmp(m[1],remote)<0) throw new Error('线上仍是旧版本，请稍后再试');
+    toast('已获取 '+m[1]+'，正在切换到新版…');
+    const base=(()=>{try{const h=location.protocol==='blob:'?location.href.slice(5):location.href;return new URL('./',h).href}catch(e){return './'}})();
+    const html=t.replace(/<head([^>]*)>/i,'<head$1><base href="'+base.replace(/"/g,'&quot;')+'">');
+    const u=URL.createObjectURL(new Blob([html],{type:'text/html'}));
+    location.href=u;
+  }catch(e){
+    btn.textContent=old; btn.disabled=false;
+    toast('更新失败：'+irisErrMsg(e));
+  }
+}
 /* 远端文本一律 textContent；不拼 HTML，杜绝注入 */
 function renderUpdateResult(box,out){
   if(!box) return;
@@ -22339,8 +22363,8 @@ function renderUpdateResult(box,out){
   const msg=spEl('div','upd-msg');
   msg.textContent=({
     new:'线上那份 HTML 比本机的更新了。这只是一次「页面热更新」—— 安装包不用重装、也不用重新构建；'
-      +'点下面的「打开线上最新版 HTML」可查看仓库里的最新页面。安装包基线永远是 '+IRIS_APP_BASELINE
-      +'，不会跟着变。本功能不会替你自动下载、替换或执行远端文件。',
+      +'点下面的「立即更新到 '+out.remote+'」，下载并校验后当场切到新版界面。安装包基线永远是 '+IRIS_APP_BASELINE
+      +'，不会跟着变。',
     same:'本机页面版本与线上 HTML 一致，已是最新。安装包基线 '+IRIS_APP_BASELINE+' 已冻结，不需要任何操作。',
     ahead:'本机页面版本比线上 HTML 更新 —— 通常说明你手上这份还没上传到仓库。'
       +'把 web/index.html 覆盖上去、同步几处同源副本即可，<b>不用打 tag、不用发 Release、不用重新构建安装包</b>。',
@@ -22378,6 +22402,11 @@ function renderUpdateResult(box,out){
     wrap.append(list);
   }
   const acts=spEl('div','upd-btns');
+  if(out.status==='new'){
+    const bu=spEl('button','upd-btn pri','⬇ 立即更新到 '+(out.remote||'新版'));
+    bu.onclick=()=>irisApplyRemoteUpdate(bu);
+    acts.append(bu);
+  }
   const b1=spEl('button','upd-btn pri','↗ 打开线上最新版 HTML');
   b1.onclick=()=>irisOpenExternal(out.urls.pageView||out.urls.repo);
   const b2=spEl('button','upd-btn','↗ 打开仓库');
