@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.14">
+<meta name="iris-version" content="2.2.15">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -5728,46 +5728,54 @@ html:not([data-ui="nova"]):not([data-ui="focus"]):not([data-theme="liquid"]) .fb
 html[data-cam="on"] #ipLayer,#app.crop-mode #ipLayer,#app.pf-on #ipLayer{display:none!important}
 
 /* ---- 笔刷工具条 ---- */
-.ip-hud{position:absolute;left:8px;right:8px;bottom:56px;z-index:12;
+.ip-hud{position:absolute;left:10px;right:10px;bottom:10px;z-index:12;
   display:flex;flex-direction:column;padding:0;overflow:hidden;
-  border-radius:14px;background:rgba(18,18,23,.91);
-  border:1px solid rgba(255,255,255,.13);
-  backdrop-filter:blur(22px) saturate(150%);
-  -webkit-backdrop-filter:blur(22px) saturate(150%);
-  box-shadow:0 14px 38px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.07);
+  border-radius:18px;background:rgba(16,17,22,.94);
+  border:1px solid rgba(255,255,255,.11);
+  backdrop-filter:blur(26px) saturate(150%);
+  -webkit-backdrop-filter:blur(26px) saturate(150%);
+  box-shadow:0 16px 42px rgba(0,0,0,.50),inset 0 1px 0 rgba(255,255,255,.08);
   touch-action:none;user-select:none;-webkit-user-select:none;
   animation:ipIn .22s cubic-bezier(.22,.8,.3,1) both}
 @keyframes ipIn{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
-/* 桌面画布宽，工具条铺满会显得像一条横幅；收窄到 460 并靠左 */
 @media(min-width:701px){
-  .ip-hud{right:auto;width:min(460px,calc(100% - 16px))}
+  .ip-hud{right:auto;width:min(440px,calc(100% - 20px))}
 }
-.ip-hud .ip-row{display:flex;align-items:center;gap:5px;min-width:0;
-  padding:7px 9px;white-space:nowrap}
-.ip-hud .ip-row + .ip-row{border-top:1px solid rgba(255,255,255,.075);
-  background:rgba(255,255,255,.026)}
-.ip-hud .ip-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;
+.ip-hud .ip-head,.ip-hud .ip-foot{display:flex;align-items:center;gap:6px;min-width:0;
+  white-space:nowrap}
+.ip-hud .ip-head{padding:9px 10px 8px}
+.ip-hud .ip-foot{padding:8px 10px 9px;border-top:1px solid rgba(255,255,255,.07);
+  background:rgba(255,255,255,.028)}
+.ip-hud .ip-dot{flex:0 0 7px;width:7px;height:7px;border-radius:50%;
   background:var(--accent);box-shadow:0 0 9px rgba(var(--accent-rgb),.85)}
-.ip-hud .ip-tag{font-size:11px;font-weight:700;color:var(--txt);
-  letter-spacing:.2px;overflow:hidden;text-overflow:ellipsis;max-width:104px}
-.ip-hud .ip-lb{font-size:10px;color:var(--sub);margin:0 1px}
+.ip-hud .ip-tag{font-size:12px;font-weight:700;color:var(--txt);
+  letter-spacing:.2px;overflow:hidden;text-overflow:ellipsis;max-width:74px}
+.ip-hud .ip-lb{font-size:10.5px;color:var(--sub);margin:0 1px;font-weight:500}
 .ip-hud .ip-sp{flex:1 1 auto;min-width:2px}
-.ip-hud button{font:inherit;font-size:10.5px;line-height:1;min-height:27px;
-  padding:6px 9px;border-radius:9px;border:1px solid rgba(255,255,255,.13);
+.ip-hud .ip-mode{display:flex;align-items:center;gap:2px;padding:2px;border-radius:11px;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.05)}
+.ip-hud .ip-mode button{min-height:27px;padding:0 10px;border-radius:8px;border:0;
+  background:transparent;box-shadow:none;font-size:11px;color:var(--sub);font-weight:600}
+.ip-hud .ip-mode button.on{background:var(--accent);color:var(--on-accent,#151517);
+  font-weight:700;box-shadow:0 2px 8px rgba(var(--accent-rgb),.30)}
+.ip-hud button{font:inherit;font-size:11.5px;line-height:1;min-height:32px;
+  padding:0 10px;border-radius:10px;border:1px solid rgba(255,255,255,.10);
   background:rgba(255,255,255,.065);color:var(--txt);cursor:pointer;
   white-space:nowrap;transition:background .15s,border-color .15s,transform .12s}
-.ip-hud button:hover{border-color:rgba(var(--accent-rgb),.55);
-  background:rgba(var(--accent-rgb),.10)}
-.ip-hud button:active{transform:scale(.93)}
+.ip-hud button:hover{border-color:rgba(var(--accent-rgb),.45);
+  background:rgba(var(--accent-rgb),.09)}
+.ip-hud button:active{transform:scale(.94)}
 .ip-hud button.on{background:rgba(var(--accent-rgb),.92);
   border-color:transparent;color:var(--on-accent,#151517);font-weight:700;
   box-shadow:0 2px 10px rgba(var(--accent-rgb),.28)}
+.ip-hud button.ip-ico{width:32px;padding:0;font-size:14px;color:rgba(255,255,255,.70)}
 .ip-hud button.ip-done{background:linear-gradient(135deg,
-  rgba(var(--accent-rgb),1),rgba(var(--accent-rgb),.76));
+  rgba(var(--accent-rgb),1),rgba(var(--accent-rgb),.78));
   color:var(--on-accent,#151517);border-color:transparent;font-weight:700;
+  padding:0 12px;min-height:32px;font-size:11.5px;
   box-shadow:0 3px 12px rgba(var(--accent-rgb),.30)}
 .ip-hud button.ip-done:hover{filter:brightness(1.08)}
-.ip-hud b.ip-val{font-size:11px;font-weight:700;min-width:36px;text-align:center;
+.ip-hud b.ip-val{font-size:11.5px;font-weight:700;min-width:34px;text-align:center;
   color:var(--txt);font-variant-numeric:tabular-nums}
 .ip-hud .ip-count{font-size:9.5px;font-weight:700;color:var(--sub);
   padding:3px 6px;border-radius:7px;background:rgba(255,255,255,.07);
@@ -5806,44 +5814,66 @@ html[data-cam="on"] #ipLayer,#app.crop-mode #ipLayer,#app.pf-on #ipLayer{display
   border-top-color:rgba(var(--accent-rgb),1);animation:healSpin .8s linear infinite}
 @keyframes healSpin{to{transform:rotate(360deg)}}
 /* 主操作行：整条工具条里唯一需要「看见就想点」的东西 */
-.ip-hud .ip-row.ip-main{padding:7px 8px 7px 10px;background:transparent;border-top:0}
-.ip-hud .ip-row.ip-main + .ip-row{border-top:1px solid rgba(255,255,255,.07)}
-.ip-hud .ip-note{font-size:10px;color:rgba(255,255,255,.46);margin-left:2px;
-  overflow:hidden;text-overflow:ellipsis;max-width:120px}
-.ip-hud .ip-sep{flex:0 0 1px;align-self:stretch;margin:1px 2px;
+.ip-hud .ip-note{font-size:10px;color:rgba(255,255,255,.46);margin-left:1px;
+  overflow:hidden;text-overflow:ellipsis;max-width:80px}
+.ip-hud .ip-sep{flex:0 0 1px;align-self:stretch;margin:3px 2px;
   background:rgba(255,255,255,.10)}
 .ip-hud button.ip-wait{background:rgba(255,255,255,.075)!important;
   color:rgba(255,255,255,.44)!important;box-shadow:none!important;
   border:1px solid rgba(255,255,255,.10)!important;cursor:default}
-.ip-hud button.ip-done{padding:7px 12px;font-size:11.5px;min-height:32px}
-  /* 擦除笔：只擦遮罩、不动照片，做成主按钮左侧的小号次级按钮 */
-  .ip-hud .ip-erasor{padding:0 8px;min-width:34px;font-size:12px;opacity:.8}
-  .ip-hud .ip-erasor.on{opacity:1}
-  /* 消除卡里的返回入口：小、灰、不抢注意力，但不能没有 */
-  .heal-card .heal-back{margin-top:2px;padding:7px 0 2px;width:100%;background:none;
-    border:0;color:rgba(255,255,255,.52);font-size:11px;text-align:left;cursor:pointer}
-  .heal-card .heal-back:hover{color:rgba(255,255,255,.82)}
-  /* 手指在画面上涂的时候工具条自动让位：
-     注意不能用 class + opacity —— ipIn 动画带 both，会把 opacity 钉在 1，
-     写在 CSS 里的 .ip-dim 完全不生效。所以由 IP.begin / end 直接改行内样式。 */
-/* 范围 / 痕迹这两个开关必须带字：用户明确问过「为什么没有范围显示」，
-   手机上只留图标等于把答案藏起来了 */
-.ip-hud .ip-vtxt{margin-left:3px}
+/* 擦除笔：只擦遮罩、不动照片，做成主按钮左侧的小号次级按钮 */
+.ip-hud .ip-erasor{padding:0 9px!important;min-width:42px!important;font-size:11.5px!important;opacity:.85}
+.ip-hud .ip-erasor.on{opacity:1}
+/* 消除卡里的返回入口：小、灰、不抢注意力，但不能没有 */
+.heal-card .heal-back{margin-top:2px;padding:7px 0 2px;width:100%;background:none;
+  border:0;color:rgba(255,255,255,.52);font-size:11px;text-align:left;cursor:pointer}
+.heal-card .heal-back:hover{color:rgba(255,255,255,.82)}
+/* 笔刷滑杆：浮条内快速调大小，和底栏滑块同色系 */
+.ip-hud .ip-range{-webkit-appearance:none;appearance:none;flex:1 1 auto;min-width:54px;
+  width:auto;height:26px;margin:0 2px;background:transparent;touch-action:auto}
+.ip-hud .ip-range::-webkit-slider-runnable-track{height:4px;border-radius:2px;
+  background:linear-gradient(90deg,var(--accent) 0 var(--fill,50%),rgba(255,255,255,.16) var(--fill,50%) 100%)}
+.ip-hud .ip-range::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;
+  margin-top:-7px;border-radius:50%;background:#fff;border:0;
+  box-shadow:0 1px 5px rgba(0,0,0,.42)}
+.ip-hud .ip-range::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.16)}
+.ip-hud .ip-range::-moz-range-progress{height:4px;border-radius:2px;background:var(--accent)}
+.ip-hud .ip-range::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff}
+.ip-hud .ip-step{width:30px!important;padding:0!important;font-size:14px!important;min-height:30px!important}
+.ip-hud .ip-toggle{padding:0 9px!important;min-height:30px!important;font-size:11px!important;
+  color:rgba(255,255,255,.72)!important}
+.ip-hud .ip-toggle.on{background:rgba(var(--accent-rgb),.22)!important;
+  color:rgba(255,255,255,.98)!important;border-color:rgba(var(--accent-rgb),.55)!important;
+  box-shadow:none!important;font-weight:600!important}
+.ip-hud .ip-vtxt{margin-left:0}
+.ip-hud .ip-done .ip-btxt{display:inline!important}
 @media(max-width:700px){
-  .ip-hud .ip-tip,.ip-hud .ip-row.ip-tips,.ip-hud .ip-lb{display:none}
-  .ip-hud .ip-btxt{display:none}
-  .ip-hud .ip-vtxt{margin-left:2px;font-size:10px}
-  .ip-hud{right:92px;bottom:58px;border-radius:14px}
-  .ip-hud .ip-row{padding:6px 7px;gap:4px}
-  .ip-hud button{padding:6px 7px;min-height:28px;font-size:11px}
-  .ip-hud .ip-tag{max-width:78px;font-size:10.5px}
-  .ip-hud b.ip-val{min-width:32px;font-size:10.5px}
+  .ip-hud .ip-tip,.ip-hud .ip-row.ip-tips{display:none}
+  .ip-hud{left:10px;right:10px;bottom:10px;border-radius:18px}
+  .ip-hud .ip-head{padding:8px 9px 7px;gap:5px}
+  .ip-hud .ip-foot{padding:7px 9px 8px;gap:5px}
+  .ip-hud button{min-height:31px;font-size:11px;padding:0 9px}
+  .ip-hud .ip-mode button{min-height:26px;padding:0 9px;font-size:10.5px}
+  .ip-hud .ip-tag{max-width:68px;font-size:11.5px}
+  .ip-hud .ip-note{max-width:56px;font-size:9.5px}
+  .ip-hud b.ip-val{min-width:31px;font-size:11px}
   .ip-hud .ip-count{font-size:9px;padding:3px 4px}
+  .ip-hud .ip-step{width:28px!important;min-height:29px!important}
+  .ip-hud .ip-toggle{padding:0 8px!important;min-height:29px!important;font-size:10.5px!important}
+  .ip-hud .ip-erasor{min-width:38px!important;padding:0 7px!important}
+  .ip-hud .ip-done{padding:0 10px;min-height:31px}
+}
+@media(max-width:360px){
+  .ip-hud .ip-head,.ip-hud .ip-foot{gap:4px}
+  .ip-hud .ip-tag{max-width:56px}
+  .ip-hud .ip-note{display:none}
+  .ip-hud .ip-step{width:26px!important}
+  .ip-hud .ip-toggle{padding:0 6px!important;font-size:10px!important}
 }
 html[data-theme="paper"] .ip-hud,html[data-theme="mist"] .ip-hud{
-  background:rgba(250,250,252,.93);border-color:rgba(0,0,0,.10)}
-html[data-theme="paper"] .ip-hud .ip-row + .ip-row,
-html[data-theme="mist"] .ip-hud .ip-row + .ip-row{
+  background:rgba(250,250,252,.95);border-color:rgba(0,0,0,.10)}
+html[data-theme="paper"] .ip-hud .ip-foot,
+html[data-theme="mist"] .ip-hud .ip-foot{
   border-top-color:rgba(0,0,0,.07);background:rgba(0,0,0,.02)}
 html[data-cam="on"] .ip-hud,#app.crop-mode .ip-hud,#app.pf-on .ip-hud{display:none!important}
 
@@ -5981,7 +6011,8 @@ button,.btn,.chip,.tool,.iconbtn,.help-btn,.fitem,.tbm-item,.fcols-b,
   font-variant-numeric:tabular-nums;white-space:nowrap}
 /* 涂抹时让出底部浮层：对比按钮本身保留，但 HUD 上移后不再压住它 */
 #stage.ip-on .dock-float,#stage.ip-on .import-card,
-#stage.ip-on .grip-hint,#stage.ip-on .live-badge{display:none!important}
+#stage.ip-on .grip-hint,#stage.ip-on .live-badge,
+#stage.ip-on .zoomctl,#app #stage.ip-on .cmp,#stage.ip-on .cmp{display:none!important}
 /* 涂抹状态条：左侧一道 accent 竖线 + 更清楚的层级，别和提示条混成一团 */
 .mode-bar.ip-mode{border-left:3px solid var(--accent);
   background:linear-gradient(90deg,rgba(var(--accent-rgb),.11),rgba(var(--accent-rgb),.02))}
@@ -22386,7 +22417,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.14';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.15';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -26011,7 +26042,7 @@ function buildLocal(p){
     const vis=(typeof IP!=='undefined')?IP.visLabel():'';
     txt.innerHTML=svg('brush',15)+' <b>正在涂抹蒙版 '+(painting+1)+'</b><small>'+
       (m.paintMode==='erase'?'− 擦除模式':'＋ 加选区')+' · 已涂 <em>'+n+'</em> 笔 · '+
-      '<em class="ip-vis-state">'+vis+'</em> · 照片底部工具条可调笔刷</small>';
+      '<em class="ip-vis-state">'+vis+'</em> · 下方浮条可调笔刷 / 撤销 / 完成</small>';
     const quit=button('✕ 退出涂抹',()=>{ IP.finish(); toast('已退出涂抹，选区已保留'); });
     quit.classList.add('accent');
     bar.append(txt,quit); p.append(bar);
@@ -26061,7 +26092,7 @@ function buildLocal(p){
         const go=button(painting===i?'✎ 正在涂抹（点此退出）':'✎ 开始涂抹',
           ()=>{ if(painting===i) IP.finish(); else { drawMode='maskpaint'+i; brushCursor=null;
             buildPanel(true); render();
-            toast('在照片上拖着刷 · 金色＝涂过的范围，虚线＝笔尖痕迹 · 底部可开关'); } },
+            toast('在照片上涂抹 · 底部可开关范围与痕迹显示'); } },
           (painting===i?'accent':'mask-go'));
         go.style.width='100%'; go.style.margin='6px 0';
         card.append(go);
@@ -34207,14 +34238,31 @@ const IP={
         else if(a.indexOf('mode:')===0) IP.setMode(a.slice(5));
         else if(a.indexOf('size:')===0) IP.nudge(+a.slice(5));
       });
+      /* 浮条内滑杆：拖动时实时改笔刷大小但不重建 DOM，松手再同步整条 */
+      h.addEventListener('input',ev=>{
+        const inp=ev.target&&ev.target.closest?ev.target.closest('input[data-ipsize]'):null;
+        if(!inp) return;
+        const cc=IP.cfg(); if(!cc) return;
+        const v=cc.min+(+inp.value/100)*(cc.max-cc.min);
+        cc.setSize(clamp(v,cc.min,cc.max));
+        inp.style.setProperty('--fill',inp.value+'%');
+        const vv=h.querySelector('.ip-val');
+        if(vv) vv.textContent=Math.round(cc.size*100)+'%';
+        IP.rangeKey='';
+        try{ render(); }catch(err){}
+        IP.paintVis();
+      });
+      h.addEventListener('change',ev=>{
+        if(ev.target&&ev.target.matches&&ev.target.matches('input[data-ipsize]')) IP.syncHud(true);
+      });
       stage.append(h); this.hud=h;
     }
     const h=this.hud;
-    const modeHtml=(c.modes||[]).map(([id,label])=>
-      '<button data-ip="mode:'+id+'"'+(c.mode===id?' class="on"':'')+
-      ' title="'+label+'">'+label+'</button>').join('');
-    const rangeCls=this.showRange?' class="on"':'';
-    const trailCls=this.showTrail?' class="on"':'';
+    const modeHtml=(c.modes||[]).map(([id,label])=>{
+      const short=String(label).replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/,'');
+      return '<button data-ip="mode:'+id+'"'+(c.mode===id?' class="on"':'')+
+        ' title="'+label+'">'+short+'</button>';
+    }).join('');
     /* 消除笔是「涂完还要按一下才算」，所以主操作必须是「开始消除」，
        而且必须在工具条里 —— 原来它藏在面板最底部，手机上要滚两屏才找得到。 */
     const isHeal=c.kind==='fx'&&(typeof drawMode==='string'&&drawMode==='brush5');
@@ -34230,36 +34278,32 @@ const IP={
     }else{
       primary='<button class="ip-done" data-ip="done" title="完成并退出涂抹">✓<span class="ip-btxt">完成</span></button>';
     }
-    /* 计数只算「往上涂」的笔：擦笔是减操作，算进去会让人以为还剩那么多 */
     const healInk=(typeof healStrokes==='function')?healStrokes().filter(st=>!st.erase).length:0;
-    const healNote=isHeal
-      ? (healInk? healInk+' 处待消除':'把要去掉的东西整个涂住')
-      : '';
+    const healNote=isHeal?(healInk? healInk+' 处待消除':'把要去掉的东西整个涂住'):'';
     const eraseBtn=isHeal?'<button data-ip="erase" class="ip-erasor'+(healErase?' on':'')+
-      '" title="擦掉涂过的部分（不动照片）">◐<span class="ip-vtxt">擦</span></button>':'';
+      '" title="擦掉涂过的部分（不动照片）">◐ 擦</button>':'';
+    const pct=Math.round(clamp((c.size-c.min)/Math.max(.0001,c.max-c.min),0,1)*100);
     h.innerHTML=
-      '<div class="ip-row ip-main">'+
+      '<div class="ip-head">'+
         '<i class="ip-dot"></i><span class="ip-tag">'+c.tag+'</span>'+
-        modeHtml+
         (healNote?'<span class="ip-note">'+healNote+'</span>':'')+
+        (modeHtml?'<div class="ip-mode">'+modeHtml+'</div>':'')+
         '<span class="ip-sp"></span>'+
         eraseBtn+
+        '<button class="ip-ico" data-ip="undo" title="撤销上一笔 (Ctrl/⌘+Z)">↶</button>'+
+        '<button class="ip-ico" data-ip="clear" title="清空当前笔迹">✕</button>'+
         primary+
       '</div>'+
-      '<div class="ip-row">'+
-        '<button data-ip="size:-1" title="缩小笔刷（[ / 滚轮下）">−</button>'+
+      '<div class="ip-foot">'+
+        '<button class="ip-step" data-ip="size:-1" title="缩小笔刷（[ / 滚轮下）">−</button>'+
+        '<input class="ip-range" data-ipsize type="range" min="1" max="100" step="1" value="'+pct+'" style="--fill:'+pct+'%" aria-label="笔刷大小">'+
         '<b class="ip-val">'+Math.round(c.size*100)+'%</b>'+
-        '<button data-ip="size:1" title="放大笔刷（] / 滚轮上）">＋</button>'+
-        (c.kind==='fx'?'':
-          '<button data-ip="feather" title="切换边缘软硬"><span class="ip-btxt">边缘 </span>'+
-          Math.round(c.feather*100)+'%</button>')+
-        '<span class="ip-sep"></span>'+
-        '<button data-ip="undo" title="撤销上一笔 (Ctrl/⌘+Z)">↶</button>'+
-        '<button data-ip="clear" title="清空当前笔迹">✕</button>'+
-        '<span class="ip-sp"></span>'+
-        (isHeal?'':'<button data-ip="range"'+rangeCls+' title="显示/隐藏涂过的范围">◉<span class="ip-vtxt">范围</span></button>')+
-        (isHeal?'':'<button data-ip="trail"'+trailCls+' title="显示/隐藏笔刷痕迹">✎<span class="ip-vtxt">痕迹</span></button>')+
-        (isHeal?'':'<button data-ip="done" title="完成并退出涂抹">✓</button>')+
+        '<button class="ip-step" data-ip="size:1" title="放大笔刷（] / 滚轮上）">＋</button>'+
+        (isHeal?'':'<span class="ip-sep"></span>'+
+          '<button class="ip-toggle" data-ip="feather" title="切换边缘软硬">边缘 '+Math.round(c.feather*100)+'%</button>')+
+        (isHeal?'':'<span class="ip-sp"></span>'+
+          '<button class="ip-toggle'+(this.showRange?' on':'')+'" data-ip="range" title="显示/隐藏涂过的范围">范围</button>'+
+          '<button class="ip-toggle'+(this.showTrail?' on':'')+'" data-ip="trail" title="显示/隐藏笔刷痕迹">痕迹</button>')+
       '</div>';
   },
   /* 双指捏合直接调笔刷大小，不用回面板 */
@@ -34435,7 +34479,7 @@ function buildBokeh(p){
     drawMode='bokeh';
     if(!BOK.ready) rebuildSubject(true);
     buildPanel(true); render();
-    toast('在照片上拖着刷 · 金色＝保清晰，蓝紫＝变虚化，虚线＝笔尖痕迹');
+    toast('在照片上涂抹 · 蓝色保留清晰 / 紫色虚化');
   },'accent');
   paintRow.append(paintBtn,
     button('↶ 撤销上一笔',()=>{
@@ -35610,7 +35654,7 @@ function cmdActions(){
     {name:'涂抹选区 · 局部蒙版',desc:'在照片上直接刷出要调的范围，不用再猜中心 X / Y / 角度',
       key:'局部 蒙版 涂抹 选区 笔刷 擦除 范围 local mask brush',hint:'',icon:'✎',
       run:()=>{gotoTool('local');drawMode='maskpaint0';maskDrag=null;buildPanel(true);render();
-        toast('在照片上拖着刷，选出蒙版 1 的范围');}},
+        toast('在照片上涂抹，选出蒙版 1 的范围');}},
     {name:'范围预览 · 局部蒙版',desc:'显示涂抹选区的半透明伪彩遮罩',
       key:'范围 预览 可视化 遮罩 蒙版 mask viz',hint:'',icon:'◐',
       run:()=>{mutate(()=>{state.maskViz=!state.maskViz;});gotoTool('local');buildPanel(true);render();}},
