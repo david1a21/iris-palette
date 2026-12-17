@@ -1,5 +1,5 @@
 {
-  "version": "2.2.5",
+  "version": "2.2.6",
   "build": "2026-12-17",
-  "note": "2.2.5：消除引擎多路加载（本地→raw→Cloudflare Pages→fastly jsDelivr），模型与 ort 运行时同时托管到 Pages（模型分片+CORS）"
+  "note": "2.2.6：检查更新/一键更新增加 Cloudflare Pages 镜像（raw 不通时自动切换），线上页面开放 CORS"
 }

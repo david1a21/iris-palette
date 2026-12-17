@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.5">
+<meta name="iris-version" content="2.2.6">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -21957,7 +21957,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.5';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.6';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -22081,6 +22081,7 @@ function irisRepoUrls(cfg){
     release:'https://api.github.com/repos/'+o+'/'+r+'/releases/latest',
     version:'https://raw.githubusercontent.com/'+o+'/'+r+'/'+b+'/version.json',
     page:'https://raw.githubusercontent.com/'+o+'/'+r+'/'+b+'/'+path,
+    pageMirror:'https://irisplus.pages.dev/index.html',
     repo:'https://github.com/'+o+'/'+r,
     pageView:'https://github.com/'+o+'/'+r+'/blob/'+b+'/'+path,
     releases:'https://github.com/'+o+'/'+r+'/releases'
@@ -22130,15 +22131,21 @@ async function irisGetLastCommit(U,cfg){
 }
 /* 通道 ④：线上页面头部的版本 meta（深度比对时才读，流式仅取 16KB） */
 async function irisGetPageMeta(U){
-  try{
-    const q=await irisFetch(U.page,{headOnly:true,max:16384,timeout:4000});
-    if(!q.res.ok) return {error:'HTTP '+q.res.status};
+  const grab=async(url)=>{
+    const q=await irisFetch(url,{headOnly:true,max:16384,timeout:4500});
+    if(!q.res.ok) throw new Error('HTTP '+q.res.status);
     const t=q.text||'';
     const mv=t.match(/<meta\s+name=["']iris-version["']\s+content=["']([^"']+)["']/i);
+    if(!mv) throw new Error('无版本标记');
     const mb=t.match(/<meta\s+name=["']iris-build["']\s+content=["']([^"']+)["']/i);
-    return {version:mv?mv[1]:'',build:mb?mb[1]:'',size:q.size,
-            legacy:!mv,source:U.page};
-  }catch(e){ return {error:irisErrMsg(e),source:U.page}; }
+    return {version:mv[1],build:mb?mb[1]:'',size:q.size,legacy:false,source:url};
+  };
+  let lastErr='';
+  try{ return await grab(U.page); }
+  catch(e){ lastErr=irisErrMsg(e); }
+  try{ return await grab(U.pageMirror+'?t='+Date.now()); }
+  catch(e){ lastErr=irisErrMsg(e); }
+  return {error:lastErr,source:U.page};
 }
 
 /* 主流程 · v1.0.19 起「Release 冻结 / HTML 热更新」
@@ -22449,12 +22456,24 @@ async function irisApplyRemoteUpdate(btn){
   const old=btn.textContent;
   btn.textContent='正在下载新版页面…'; btn.disabled=true;
   try{
-    const q=await irisFetch(U.page,{timeout:60000});
-    const t=q.text||'';
-    const m=t.match(/<meta\s+name=["']iris-version["']\s+content=["']([^"']+)["']/i);
-    if(!q.res.ok||t.length<200000||!m||!m[1]) throw new Error('下载的页面不完整');
-    if(remote&&irisSemverCmp(m[1],remote)<0) throw new Error('线上仍是旧版本，请稍后再试');
-    toast('已获取 '+m[1]+'，正在切换到新版…');
+    const tryFetch=async(url,to)=>{
+      const q=await irisFetch(url,{timeout:to});
+      const t=q.text||'';
+      const m=t.match(/<meta\s+name=["']iris-version["']\s+content=["']([^"']+)["']/i);
+      if(!q.res.ok||t.length<200000||!m||!m[1]) throw new Error('下载的页面不完整');
+      return {t,ver:m[1]};
+    };
+    let got=null, lastErr=null;
+    try{ got=await tryFetch(U.page,45000); }
+    catch(e){ lastErr=e; }
+    if(!got){
+      try{ got=await tryFetch(U.pageMirror+'?t='+Date.now(),45000); }
+      catch(e){ lastErr=e; }
+    }
+    if(!got) throw lastErr||new Error('下载失败');
+    const {t,ver}=got;
+    if(remote&&irisSemverCmp(ver,remote)<0) throw new Error('线上仍是旧版本，请稍后再试');
+    toast('已获取 '+ver+'，正在切换到新版…');
     const base=(()=>{try{const h=location.protocol==='blob:'?location.href.slice(5):location.href;return new URL('./',h).href}catch(e){return './'}})();
     const html=t.replace(/<head([^>]*)>/i,'<head$1><base href="'+base.replace(/"/g,'&quot;')+'">');
     const u=URL.createObjectURL(new Blob([html],{type:'text/html'}));
