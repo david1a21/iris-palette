@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.16">
+<meta name="iris-version" content="2.2.17">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -9358,17 +9358,15 @@ body>.as-card .as-link{color:#9a9aa3!important;font-size:11.5px!important;margin
 /* ---------- ④ 元素：彩色图标磁贴 + 像素效果横向滑动 ---------- */
 #app #panel[data-tool="elements"] .add-grid{gap:9px!important}
 #app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn{min-height:76px!important;border-radius:18px!important;gap:6px!important;
-  --tc:88,156,255;background:linear-gradient(160deg,rgba(var(--tc),.16),var(--w025) 70%)!important;
-  border:1px solid rgba(var(--tc),.22)!important;font-size:11px!important;font-weight:600!important}
-#app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn:nth-child(1){--tc:88,156,255}
-#app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn:nth-child(2){--tc:168,124,255}
-#app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn:nth-child(3){--tc:64,196,190}
-#app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn:nth-child(4){--tc:255,158,86}
+  background:linear-gradient(160deg,rgba(var(--accent-rgb),.15),var(--w025) 70%)!important;
+  border:1px solid rgba(var(--accent-rgb),.20)!important;font-size:11px!important;font-weight:600!important}
 #app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn i{width:38px!important;height:38px!important;border-radius:12px!important;
-  background:rgba(var(--tc),.20)!important;color:rgb(var(--tc))!important;font-size:19px!important}
-#app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn i .ic{width:20px!important;height:20px!important}
-#app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn.active{background:rgba(var(--tc),.24)!important;
-  border-color:rgba(var(--tc),.62)!important}
+  background:rgba(var(--accent-rgb),.16)!important;color:var(--accent)!important;font-size:19px!important}
+#app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn i .ic{width:20px!important;height:20px!important;color:var(--accent)!important}
+#app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn.active{background:rgba(var(--accent-rgb),.22)!important;
+  border-color:rgba(var(--accent-rgb),.58)!important}
+#app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn.active i{background:var(--accent)!important}
+#app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn.active i .ic{color:#fff!important}
 #app #panel[data-tool="elements"] .fx-add{display:flex!important;overflow-x:auto!important;flex-wrap:nowrap!important;
   gap:8px!important;padding:1px 1px 5px!important;margin-top:6px!important;scrollbar-width:none!important}
 #app #panel[data-tool="elements"] .fx-add::-webkit-scrollbar{display:none!important}
@@ -9434,6 +9432,13 @@ html.tools-scrubbing,html.tools-scrubbing body{
   transform:scale(1.02);
 }
 #app .tools.scrubbing .tool.scrub-target i{opacity:1!important;color:#fff!important;transform:translateY(-1px) scale(1.04)}
+
+/* v2.2.17b · 更多菜单 / 元素图标风格统一 */
+#app .more-menu .more-item i{color:#8cc0ff!important;display:inline-flex!important;align-items:center!important;justify-content:center!important}
+#app .more-menu .more-item i .ic{width:20px!important;height:20px!important;color:inherit!important;stroke-width:1.65!important}
+#app .more-menu .more-item.sp-link i{font-size:19px!important}
+#app .tool i .ic{stroke-width:1.65!important}
+#app #panel[data-tool="elements"] .add-grid:not(.fx-add) .add-btn i .ic{stroke-width:1.7!important}
 </style>
 <script>
 /* ============================================================
@@ -22761,7 +22766,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.16';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.17';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -24030,7 +24035,8 @@ const ICONS={
   presets:'<path d="m12 3 2.3 6.1 6.2.3-4.9 3.9 1.7 6-5.3-3.4-5.3 3.4 1.7-6-4.9-3.9 6.2-.3z"/>',
   aperture:'<circle cx="12" cy="12" r="9"/><path d="M12 3 18 9M20 12l-8 2M14 20l-3-7M4 14l7-3M7 5l3 6"/>',
   book:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20M8 7.5h8M8 11h6"/>',
-  more:'<circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
+  more:'<circle cx="5" cy="12" r="1.35"/><circle cx="12" cy="12" r="1.35"/><circle cx="19" cy="12" r="1.35"/>',
+  settings:'<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   text:'<path d="M5 6.5V4.5h14v2M12 4.5v15M8.5 19.5h7"/>',
   sticker:'<path d="M13.5 3.5H6.5A2 2 0 0 0 4.5 5.5v13a2 2 0 0 0 2 2H14l6-6v-9a2 2 0 0 0-2-2z"/><path d="M14 20.5v-4.5a2 2 0 0 1 2-2h4"/><path d="m9.5 9.5.9 1.9 2.1.3-1.5 1.5.4 2.1-1.9-1-1.9 1 .4-2.1-1.5-1.5 2.1-.3z"/>',
   shape:'<rect x="3.5" y="4.5" width="10" height="10" rx="1.8"/><circle cx="16" cy="15.5" r="4.5"/>',
@@ -24516,7 +24522,7 @@ function renderMoreMenu(){
     const ex=document.createElement('button'); ex.className='more-item';
     ex.style.cssText='width:100%;margin:2px 0 8px;justify-content:center;'+
       'border:1px solid rgba(var(--accent-rgb),.42);color:var(--accent)';
-    ex.innerHTML='<i>▣</i>退出简洁模式 · 显示全部工具';
+    ex.innerHTML=`<i>${svg('filters',19)}</i>退出简洁模式 · 显示全部工具`;
     ex.onclick=()=>{ moreOpen=false; renderMoreMenu(); setSimple(false); };
     menu.append(ex);
   }
@@ -24539,11 +24545,11 @@ function renderMoreMenu(){
   const ph=document.createElement('div'); ph.className='more-group-title'; ph.textContent='独立页面'; menu.append(ph);
   const pgrid=document.createElement('div'); pgrid.className='more-grid';
   const sr=document.createElement('button'); sr.className='more-item sp-link';
-  sr.innerHTML='<i>⌕</i>搜索 / 命令面板';
+  sr.innerHTML=`<i>${svg('search',19)}</i>搜索 / 命令面板`;
   sr.onclick=()=>{ moreOpen=false; renderMoreMenu(); openCmd(); };
   pgrid.append(sr);
   const hub=document.createElement('button'); hub.className='more-item sp-link';
-  hub.innerHTML=`<i>⚙</i>设置 · 全部 ${SP_ENTRIES.length} 页`;
+  hub.innerHTML=`<i>${svg('settings',19)}</i>设置 · 全部 ${SP_ENTRIES.length} 页`;
   hub.onclick=()=>{ moreOpen=false; renderMoreMenu(); openSubPage('settings'); };
   pgrid.append(hub);
   menu.append(pgrid);
