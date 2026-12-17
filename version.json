@@ -1,5 +1,5 @@
 {
-  "version": "2.2.6",
+  "version": "2.2.7",
   "build": "2026-12-17",
-  "note": "2.2.6：检查更新/一键更新增加 Cloudflare Pages 镜像（raw 不通时自动切换），线上页面开放 CORS"
+  "note": "2.2.7：Pages 镜像改用根路径（避免 /index.html 308 跳转导致跨域 fetch 失败）"
 }
