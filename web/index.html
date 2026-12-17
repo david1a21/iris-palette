@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.3">
+<meta name="iris-version" content="2.2.4">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，463 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -9055,6 +9055,28 @@ html[data-motion="off"] .toast,html[data-motion="off"] .cmd-mask *,html[data-mot
   #app .ic-close{width:24px!important;height:24px!important;font-size:12px!important;
     right:8px!important;top:50%!important;margin-top:-12px!important}
 }
+
+/* 第八轮 · 自动恢复询问卡：实色深底，别被旧的半透明渐变规则洗透明 */
+html:not([data-ui="nova"]):not([data-ui="focus"]):not([data-theme="liquid"]) body>.as-card,
+body>.as-card{
+  background:#17171b!important;background-image:none!important;
+  border:1px solid rgba(255,255,255,.13)!important;
+  box-shadow:0 24px 64px rgba(0,0,0,.72),0 0 0 1px rgba(255,255,255,.04) inset!important;
+  z-index:70!important;
+}
+body>.as-card .as-eyebrow{color:#7fb6ff!important}
+body>.as-card .as-head-t b{color:#f5f5f7!important;font-size:15px!important}
+body>.as-card .as-head-t small{color:#a1a1a9!important;font-size:11.5px!important}
+body>.as-card .as-note{color:#cfcfd6!important;font-size:12px!important;line-height:1.75!important}
+body>.as-card .as-note b{color:#fff!important}
+body>.as-card .as-actions button{
+  background:rgba(255,255,255,.08)!important;color:#f0f0f4!important;
+  border:1px solid rgba(255,255,255,.1)!important;border-radius:999px!important;
+  padding:11px 10px!important;font-size:12.5px!important;font-weight:600!important;
+}
+body>.as-card .as-actions button.primary{background:#4b9dff!important;color:#fff!important;border-color:transparent!important}
+body>.as-card .as-actions button.primary:hover{background:#4b9dff!important;color:#fff!important}
+body>.as-card .as-link{color:#9a9aa3!important;font-size:11.5px!important;margin-top:12px!important}
 </style>
 <script>
 /* ============================================================
@@ -15005,22 +15027,45 @@ function healAIInit(){
   if(HEAL_AI.sess) return Promise.resolve(HEAL_AI.sess);
   if(HEAL_AI.pending) return HEAL_AI.pending;
   const ORT_LOCAL='./ort/';
-  const ORT_CDN='https://cdn.jsdelivr.net/gh/david1a21/iris-palette@main/web/ort/';
+  const ORT_REMOTE='https://raw.githubusercontent.com/david1a21/iris-palette/main/web/ort/';
+  const MODEL_LOCAL='./models/migan.onnx';
   const MODEL_REMOTE='https://raw.githubusercontent.com/david1a21/iris-palette/main/web/models/migan.onnx';
   const p=(async()=>{
     let ort=null, ortBase=ORT_LOCAL;
     try{ ort=await import(ORT_LOCAL+'ort.min.mjs'); }
-    catch(e1){ ortBase=ORT_CDN; ort=await import(ORT_CDN+'ort.min.mjs'); }
+    catch(e1){
+      /* 热更新后的页面不在安装包目录，./ort/ 会 404；
+         远程 raw 对 .mjs 返回 text/plain，浏览器拒绝当模块加载 ——
+         所以用 fetch 取源码再包成 Blob URL 动态 import，绕过 MIME 限制。 */
+      ortBase=ORT_REMOTE;
+      let code='';
+      try{
+        const r=await fetch(ORT_REMOTE+'ort.min.mjs');
+        if(r.ok) code=await r.text();
+      }catch(e){}
+      if(code.length<100000){
+        const r2=await fetch('https://cdn.jsdelivr.net/gh/david1a21/iris-palette@main/web/ort/ort.min.mjs');
+        if(!r2.ok) throw new Error('ort 运行时下载失败 HTTP '+r2.status);
+        code=await r2.text();
+      }
+      if(code.length<100000) throw new Error('ort 运行时不完整');
+      const bu=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+      ort=await import(bu);
+    }
     try{ ort.env.wasm.wasmPaths=ortBase; }catch(e){}
     try{ ort.env.wasm.numThreads=1; }catch(e){}
+    /* 远程 wasm 预先抓成字节交给 ORT，避免 streaming 编译因 MIME 类型被拒 */
+    if(ortBase===ORT_REMOTE){
+      try{
+        const wr=await fetch(ORT_REMOTE+'ort-wasm-simd-threaded.wasm');
+        if(wr.ok){ ort.env.wasm.wasmBinary=new Uint8Array(await wr.arrayBuffer()); }
+      }catch(e){}
+    }
     let buf=null;
-    /* ① 本地模型（安装包 / 站点自带） */
     try{
-      const r=await fetch('./models/migan.onnx');
+      const r=await fetch(MODEL_LOCAL);
       if(r.ok){ const b=await r.arrayBuffer(); if(b.byteLength>1000000) buf=b; }
     }catch(e){}
-    /* ② 页面被热更新到缓存目录、或线上只部署了 index.html 时：
-       回退到 GitHub raw 模型，并尝试存进 Cache Storage 供下次秒开 */
     if(!buf){
       try{
         if(typeof caches!=='undefined'){
@@ -21876,7 +21921,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.3';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.4';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
