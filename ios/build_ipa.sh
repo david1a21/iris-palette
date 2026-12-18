@@ -43,6 +43,8 @@ cp Resources/index.html                "$APP/index.html"
 cp Resources/iris-ios-shim.js          "$APP/iris-ios-shim.js"
 cp Resources/LaunchImage.png           "$APP/LaunchImage.png"
 cp Resources/Icons/*.png               "$APP/"
+# 端侧 AI 人像分割模型（MediaPipe Selfie Segmentation），随包内置、离线可用
+if [ -d Resources/ml ]; then cp -R Resources/ml "$APP/ml"; fi
 
 echo "==> 校验 Info.plist"
 plutil -lint "$APP/Info.plist"

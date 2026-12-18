@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.21">
+<meta name="iris-version" content="2.2.22">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -2421,6 +2421,13 @@ pre.tech-code{margin:12px 0 6px;padding:13px 15px;border-radius:12px;overflow-x:
 .bok-state{font-size:11px;color:var(--sub);line-height:1.6;margin-top:7px;padding:8px 10px;
   border-radius:10px;background:var(--w04)}
 .bok-state b{color:var(--accent);font-weight:600}
+/* 2.2.22 · 人像分割引擎选择（系统 / 端侧 AI） */
+.bok-engine{padding:10px 11px;border-radius:13px;background:var(--w04);border:.5px solid var(--w08);
+  margin:9px 0 4px}
+.bok-engine-lb{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
+.bok-engine-lb b{font-size:12px;font-weight:600;color:var(--txt)}
+.bok-engine-lb small{font-size:10.5px;color:var(--sub)}
+.bok-engine-note{font-size:10.5px;line-height:1.55;color:var(--sub);margin-top:7px}
 
 /* 我的色调卡片 */
 .tone-list{display:grid;gap:8px;margin-top:9px}
@@ -10945,7 +10952,7 @@ function defaultState(){
     bokeh:{on:false,mode:'auto',type:0,angle:0,strength:.78,radius:.62,
            feather:.34,protect:.80,invert:false,cx:.5,cy:.48,rx:.30,ry:.38,
             paintMode:'subject',paintSize:.06,paintFeather:.42,paintBase:'auto',paintStrokes:[],
-            src:'auto',matteChannel:'person',detected:null},
+            src:'auto',matteChannel:'person',detected:null,engine:'auto'},
     /* 画框 / 留白（导出时叠加，非破坏） */
     frame:{on:false,style:'white',size:6,color:'#ffffff',bottom:0,round:0,shadow:0}
   };
@@ -14862,6 +14869,16 @@ function nativeMaskBridge(){
   try{ return (typeof window.__irisSegmentPerson==='function')?window.__irisSegmentPerson:null; }
   catch(e){ return null; }
 }
+/* 2.2.22 · 人像分割引擎：iOS 系统 Vision / 端侧 AI 模型（MediaPipe）二选一 */
+function bokehEngine(){
+  const e=(state.bokeh&&state.bokeh.engine)||'auto';
+  const sys=!!nativeMaskBridge();
+  if(e==='system') return sys?'system':'ml';
+  if(e==='ml') return 'ml';
+  return sys?'system':'ml';
+}
+function mlReady(){ try{ return !!(typeof MLSeg!=='undefined'&&MLSeg.hasMask()); }catch(e){ return false; } }
+function mlLoaded(){ try{ return !!(typeof MLSeg!=='undefined'&&MLSeg.status().hasRuntime); }catch(e){ return false; } }
 function personMaskSnapshot(){
   let s=null;
   try{ if(typeof LIVE!=='undefined') s=LIVE.fullSource||LIVE.still||null; }catch(e){}
@@ -15004,6 +15021,30 @@ function bokPaintLayers(W,H){
   });
   return {val,alpha};
 }
+/* 2.2.22 · 端侧 AI 蒙版软化：模型输出边缘偏硬，直接在 GPU 上线性放大会有锯齿轮廓。
+   这里做两遍可分离盒式平滑（半径随分辨率自适应），过渡带更自然。 */
+function softenMaskBytes(src,W,H,rad){
+  const r=Math.max(1,Math.min(6,rad|0)), win=2*r+1, n=W*H;
+  const a=new Float32Array(n), b=new Float32Array(n);
+  for(let k=0;k<n;k++) a[k]=src[k];
+  for(let y=0;y<H;y++){
+    for(let x=0;x<W;x++){
+      let s=0;
+      for(let k=-r;k<=r;k++) s+=a[y*W+Math.min(W-1,Math.max(0,x+k))];
+      b[y*W+x]=s/win;
+    }
+  }
+  for(let x=0;x<W;x++){
+    for(let y=0;y<H;y++){
+      let s=0;
+      for(let k=-r;k<=r;k++) s+=b[Math.min(H-1,Math.max(0,y+k))*W+x];
+      a[y*W+x]=s/win;
+    }
+  }
+  const out=new Uint8Array(n);
+  for(let k=0;k<n;k++) out[k]=Math.round(Math.max(0,Math.min(255,a[k])));
+  return out;
+}
 function bokComposeMask(base,W,H){
   /* 直接把「自动主体框 / 全图清晰 / 全图虚化」当底层，逐笔往上叠。
      这样后涂的笔在软边处也能盖住先前的，擦除不会留残影。 */
@@ -15037,7 +15078,8 @@ function rebuildSubject(silent){
     try{
       const hm=MLSeg.hiData&&MLSeg.hiData();
       if(hm&&hm.mask){
-        const composed=bokComposeMask(hm.mask,hm.W,hm.H);
+        const soft=softenMaskBytes(hm.mask,hm.W,hm.H,Math.max(1,Math.round(Math.min(hm.W,hm.H)/96)));
+        const composed=bokComposeMask(soft,hm.W,hm.H);
         uploadSubjectMask(composed,hm.W,hm.H);
         if(!silent) buildPanel(true);
         return true;
@@ -15312,6 +15354,15 @@ const ZONE_AUX_IDS=['veg','water','subject','dark','edge','mlperson'];
      不新增 GPU 纹理单元，不动原有 10 通道与 RGBA 四通道纹理。
    ============================================================ */
 const ML_SEG_BASE='ml/';
+/* 2.2.22 · 端侧 AI 人像模型支持三条来源，按顺序探测：
+   ① __iris_cache/ml/  App 内已下载并缓存（iOS 壳的持久缓存目录）
+   ② ml/               包内自带（Android assets / iOS Resources）
+   ③ 远程 CDN          旧壳 / 网页端兜底，下载成功后自动回写缓存          */
+const ML_SEG_REMOTE='https://irisplus.pages.dev/ml/';
+const ML_SEG_FILES=['selfie_segmentation.js','selfie_segmentation.binarypb',
+  'selfie_segmentation.tflite','selfie_segmentation_landscape.tflite',
+  'selfie_segmentation_solution_simd_wasm_bin.js',
+  'selfie_segmentation_solution_simd_wasm_bin.wasm'];
 const ML_STATUS={off:'未开启',loading:'加载中',standby:'待分析',analyzing:'推理中',
   ready:'已就绪 · MediaPipe',mock:'测试推理器 · 非 ML',missing:'缺少本地包',
   timeout:'加载超时',fallback:'已降级'};
@@ -15319,11 +15370,37 @@ const MLSeg=(()=>{
   const KEY='iris.mlseg.on';
   let on=false; try{ on=localStorage.getItem(KEY)==='1'; }catch(e){}
   let code='off', detail='', rt=null, mask=null, hi=null, busy=false, seq=0;
+  let origin='', base='';
   const emit=()=>{ try{ window.dispatchEvent(new CustomEvent('iris-mlseg-change')); }catch(e){} };
   const set=(c,d)=>{ code=c; detail=d||''; emit(); };
   function hasMask(){ return !!mask&&!!SEM.aux&&SEM.aux.mlperson===mask; }
   function status(){ return {on,code,detail,busy,hasRuntime:!!rt,hasMask:hasMask(),
-    mock:code==='mock',size:hasMask()?SEM.W+'×'+SEM.H:'—',channels:ZONE_CH_IDS.length}; }
+    mock:code==='mock',size:hasMask()?SEM.W+'×'+SEM.H:'—',channels:ZONE_CH_IDS.length,
+    origin,base}; }
+  /* App 内的持久缓存端点：只有本机回环地址提供 POST /__iris_cache/ */
+  function cacheEndpoint(){
+    try{
+      if(!/^https?:$/.test(location.protocol)) return false;
+      return /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+    }catch(e){ return false; }
+  }
+  function exists(u){
+    return fetch(u,{method:'HEAD',cache:'no-store'})
+      .then(r=>!!r&&r.ok).catch(()=>false);
+  }
+  /* 从远程拿到运行时后，把文件写回 App 缓存，第二次起完全离线、秒开 */
+  async function warmCache(from){
+    if(!cacheEndpoint()) return;
+    for(let i=0;i<ML_SEG_FILES.length;i++){
+      const f=ML_SEG_FILES[i];
+      try{
+        const r=await fetch(from+f,{cache:'force-cache'});
+        if(!r.ok) continue;
+        await fetch('__iris_cache/ml/'+f,{method:'POST',body:await r.blob()});
+      }catch(e){}
+    }
+    try{ set(code==='off'?'standby':code, detail+' · 端侧模型已缓存到本机'); }catch(e){}
+  }
   function mean(){
     if(!hasMask()) return 0; let s=0;
     for(let k=0;k<mask.length;k++) s+=mask[k];
@@ -15387,21 +15464,41 @@ const MLSeg=(()=>{
     if(!on){ set('off'); return false; }
     if(rt) return true;
     if(busy) return false;
-    busy=true; set('loading','正在加载本地运行时…');
-    try{
-      await loadScript(ML_SEG_BASE+'selfie_segmentation.js',7000);
-      if(typeof SelfieSegmentation!=='function') throw new Error('运行时没有暴露 SelfieSegmentation');
-      rt=new SelfieSegmentation({locateFile:f=>ML_SEG_BASE+f});
-      rt.setOptions({modelSelection:1,selfieMode:false});
-      set('standby','运行时已就绪 · 等待照片');
-      busy=false; return true;
-    }catch(e){
-      busy=false; rt=null;
-      const m=String(e&&e.message||e);
-      set(/超时/.test(m)?'timeout':'missing',
-        m+'；请确认 ml/ 与页面在同一目录，且通过本地服务器或 App 打开（file:// 下部分 WebView 禁止读取 wasm）。');
-      return false;
+    busy=true; set('loading','正在准备端侧人像模型…');
+    let cands=[];
+    if(cacheEndpoint()) cands.push('__iris_cache/ml/');
+    cands.push(ML_SEG_BASE);
+    let first=null;
+    for(const b of cands){
+      if(await exists(b+'selfie_segmentation.js')){ first=b; break; }
     }
+    /* 本地都没有：退回远程 CDN（旧壳 / 网页端），下载后自动缓存 */
+    const order=first?[first]:[ML_SEG_REMOTE];
+    if(first&&first!==ML_SEG_BASE) order.push(ML_SEG_BASE);
+    let lastErr=null;
+    for(const b of order){
+      try{
+        await loadScript(b+'selfie_segmentation.js',12000);
+        if(typeof SelfieSegmentation!=='function') throw new Error('运行时没有暴露 SelfieSegmentation');
+        base=b;
+        origin=(b.indexOf('__iris_cache')===0)?'cache':(b.indexOf('http')===0?'remote':'bundle');
+        rt=new SelfieSegmentation({locateFile:f=>b+f});
+        rt.setOptions({modelSelection:1,selfieMode:false});
+        set('standby','端侧人像模型已就绪（'+
+          (origin==='bundle'?'包内自带':origin==='cache'?'本机缓存':'已从云端下载')+'）');
+        busy=false;
+        if(origin==='remote') warmCache(b);
+        return true;
+      }catch(e){
+        lastErr=e;
+        try{ if(typeof SelfieSegmentation==='function') delete window.SelfieSegmentation; }catch(g){}
+      }
+    }
+    busy=false; rt=null;
+    const m=String(lastErr&&lastErr.message||lastErr||'未知错误');
+    set(/超时/.test(m)?'timeout':'missing',
+      '端侧模型没能加载：'+m+'。可能网络暂时不可用，稍后重试即可；不影响涂抹选取与其它功能。');
+    return false;
   }
   async function infer(source){
     const src=source||drawable();
@@ -23229,7 +23326,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.21';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.22';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -35247,34 +35344,66 @@ function buildBokeh(p){
   const head=section('背景虚化 · 6 种模糊样式');
   head.append(hint('直接在照片上<b>涂抹</b>选取主体或虚化区域，或用「主体框微调」收范围；'
     +'共 6 种模糊样式，所有处理都是非破坏的，导出成品会一并带上。'));
-  const mlOn=(typeof MLSeg!=='undefined'&&MLSeg.hasMask());
+  const mlOn=mlReady();
   const hasML=(typeof MLSeg!=='undefined');
   const nativeOK=!!nativeMaskBridge();
   const heuristicOK=AUTO_BOKEH_ON||androidHeuristicFallback();
+  const engine=bokehEngine();
+
+  /* 分割引擎：系统 / 端侧 AI 二选一（iOS 才有系统分割） */
+  if(nativeOK){
+    const eng=document.createElement('div'); eng.className='bok-engine';
+    const lb=document.createElement('div'); lb.className='bok-engine-lb';
+    lb.innerHTML='<b>人像分割引擎</b><small>'+(engine==='system'
+      ?'系统 Vision · 无需下载，模型随系统'
+      :'端侧 AI 模型 · 本机推理，边缘更软')+'</small>';
+    const row=document.createElement('div'); row.className='row';
+    row.append(chipRow([
+      {id:'system',name:'◎ 系统'},
+      {id:'ml',name:(mlLoaded()?'✦ 端侧 AI':'⤓ 端侧 AI')}
+    ],engine,id=>mutate(()=>{ state.bokeh.engine=id; buildPanel(true); })));
+    eng.append(lb,row);
+    const note=document.createElement('div'); note.className='bok-engine-note';
+    const st=(typeof MLSeg!=='undefined')?MLSeg.status():null;
+    if(engine==='ml'){
+      note.innerHTML=mlOn
+        ?'✓ 端侧模型已加载并生成了人像蒙版 · 可直接虚化'
+        :(st&&st.code==='loading'?'⏳ 正在下载 / 加载端侧模型…'
+          :(st&&(st.code==='missing'||st.code==='timeout'))
+            ?'⚠ 端侧模型未就绪：'+st.detail
+            :'⤓ 首次使用会下载端侧模型（约 11MB），下载一次后存本机、之后离线可用');
+    } else {
+      note.innerHTML='✓ 使用 iOS 系统人像分割（Vision），不占额外存储';
+    }
+    eng.append(note);
+    head.append(eng);
+  }
   if(!AUTO_BOKEH_ON){
     const n=document.createElement('div'); n.className='off-note';
-    if(mlOn){
-      n.innerHTML='ⓘ <b style="color:var(--accent)">已启用端侧 AI 人像蒙版</b>：'
-        +'下方按钮直接用本机模型驱动背景虚化；主体不准时仍可涂抹修正。';
-    } else if(hasML&&!nativeOK){
-      n.innerHTML='ⓘ <b>端侧 AI 人像分割可用</b>：点下方「一键检测主体并虚化背景」，'
-        +'会自动加载本机人像模型生成蒙版（首次约 1–3 秒，之后直接复用）；照片不出设备。'
+    if(nativeOK&&engine==='system'){
+      n.innerHTML='ⓘ 当前用<b>系统人像分割</b>：点下方按钮直接生成蒙版并虚化背景；'
+        +'想换效果可切到「端侧 AI」，或在下方涂抹修正主体。';
+    } else if(mlOn){
+      n.innerHTML='ⓘ <b style="color:var(--accent)">端侧 AI 人像蒙版已就绪</b>：'
+        +'下方按钮直接驱动背景虚化；主体不准时仍可涂抹修正。';
+    } else if(hasML){
+      n.innerHTML='ⓘ <b>端侧 AI 人像分割可用</b>：点下方按钮会自动准备本机人像模型'
+        +'（首次约需下载 11MB，之后离线可用）；照片始终不出设备。'
         +'<br>也可直接用下方「涂抹选取主体 / 虚化区域」手动划定范围。';
     } else {
-      n.innerHTML='ⓘ <b>自动主体检测暂不支持</b>：识别与边缘还不够稳定，打磨完成后恢复；'
-        +'6 种模糊样式、涂抹选取、主体框微调、虚化参数与一键风格照常可用。'
-        +(hasML?'<br>可在「页面中心 → MediaPipe 人像增强包（测试版）」里启用端侧人像蒙版。':'');
+      n.innerHTML='ⓘ 可用「涂抹选取主体 / 虚化区域」手动划定范围。';
     }
     head.append(n);
   }
-  const off=(AUTO_BOKEH_ON||mlOn||heuristicOK)?null:OFF_HINT_BOKEH;
+  const off=(AUTO_BOKEH_ON||mlOn||heuristicOK||nativeOK)?null:OFF_HINT_BOKEH;
   const modeRow=document.createElement('div'); modeRow.className='row';
   modeRow.append(chipRow([{id:'auto',name:'◉ 自动识别',off},
     {id:'person',name:'人物',off},{id:'object',name:'物品',off}],
     bk.mode||'auto',id=>mutate(()=>{state.bokeh.mode=id;buildPanel(true);})));
   head.append(modeRow);
   const runAuto=async(btn)=>{
-    if(nativeOK){ requestNativeMask(); return; }
+    const engNow=bokehEngine();
+    if(engNow==='system'&&nativeOK){ requestNativeMask(); return; }
     if(mlOn){ MLSeg.driveBokeh(); return; }
     if(hasML){
       const old=btn?btn.textContent:'';
@@ -35294,12 +35423,18 @@ function buildBokeh(p){
   };
   const go=document.createElement('button'); go.className='btn accent'+((off&&!nativeOK&&!hasML)?' off':'');
   go.style.cssText='width:100%;padding:11px;margin:8px 0 6px;font-size:12.5px';
-  go.textContent=nativeOK?'✦ 一键虚化背景 · 系统人像分割'
-    :(mlOn?'✦ 用端侧 AI 人像蒙版虚化背景'
-          :(hasML?'✦ 一键检测主体并虚化背景 · 端侧 AI':'✦ 一键检测主体并虚化背景'));
-  if(nativeOK){
+  if(engine==='system'&&nativeOK){
+    go.textContent='✦ 一键虚化背景 · 系统人像分割';
+  } else if(mlOn){
+    go.textContent='✦ 用端侧 AI 人像蒙版虚化背景';
+  } else if(hasML){
+    go.textContent=(mlLoaded()?'✦ 一键虚化背景 · 端侧 AI':'⤓ 下载端侧 AI 模型并虚化背景');
+  } else {
+    go.textContent='✦ 一键检测主体并虚化背景';
+  }
+  if(engine==='system'&&nativeOK){
     go.onclick=()=>requestNativeMask();
-    const nb=button(NATIVE_MASK.ready?'↻ 重新分割人像（系统）':'◎ 人像分割（系统）',()=>requestNativeMask());
+    const nb=button(NATIVE_MASK.ready?'↻ 重新分割人像（系统）':'◎ 用系统重新分割人像',()=>requestNativeMask());
     nb.style.cssText='width:100%;padding:10px;margin:0 0 8px;font-size:12px';
     head.append(go,nb);
   } else {

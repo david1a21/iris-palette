@@ -195,9 +195,19 @@ final class LocalPageServer {
             candidates.append(cacheDir().appendingPathComponent(rel).standardizedFileURL)
         }
         candidates.append(baseDir.appendingPathComponent(rel).standardizedFileURL)
+        // 2.2.22 · 包内资源（ml/ 端侧人像模型等）：热更新页面目录里没有这些文件，
+        // 但打完包它们就在 .app 根目录，补一条候选让热更新后的页面照样能读到。
+        var bundleRoot: String? = nil
+        if let res = Bundle.main.resourceURL {
+            let b = res.standardizedFileURL
+            bundleRoot = b.path
+            candidates.append(b.appendingPathComponent(rel).standardizedFileURL)
+        }
         let cacheRoot = cacheDir().standardizedFileURL.path
         for fileURL in candidates {
-            let okScope = fileURL.path.hasPrefix(cacheRoot) || fileURL.path.hasPrefix(baseDir.path)
+            let okScope = fileURL.path.hasPrefix(cacheRoot)
+                || fileURL.path.hasPrefix(baseDir.path)
+                || (bundleRoot != nil && fileURL.path.hasPrefix(bundleRoot!))
             guard okScope, let fileData = try? Data(contentsOf: fileURL) else { continue }
             respond(client, status: "200 OK", type: Self.mimeType(for: rel), body: fileData, cors: true)
             return
