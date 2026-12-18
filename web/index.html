@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.20">
+<meta name="iris-version" content="2.2.21">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -10186,6 +10186,8 @@ var HEAL_ON=true, AUTO_BOKEH_ON=false;
 var LF_VISIBLE=false;
 var OFF_HINT_HEAL='消除已恢复 · 在照片上涂过要去掉的东西，松手即按周围纹理补全';
 var OFF_HINT_BOKEH='自动主体检测暂不支持 · 识别与边缘还不够稳定；可启用「MediaPipe 人像增强包（测试版）」用 AI 人像蒙版驱动虚化，或改用「涂抹选取主体 / 虚化区域」';
+function isAndroidUA(){ try{ return /Android/i.test(navigator.userAgent||''); }catch(e){ return false; } }
+function androidHeuristicFallback(){ return isAndroidUA()&&!nativeMaskBridge(); }
 const $ = s => document.querySelector(s);
 const cropEd = $('#cropEd');
 const isMobile = () => window.matchMedia('(max-width:520px)').matches;
@@ -14875,7 +14877,7 @@ function personMaskSnapshot(){
 }
 function requestNativeMask(){
   const bridge=nativeMaskBridge();
-  if(!bridge){ toast('当前环境不支持系统人像分割（仅 iOS App 内可用）'); return; }
+  if(!bridge){ toast('当前环境不支持系统人像分割（仅 App 内可用）'); return; }
   if(typeof imageReady!=='undefined'&&!imageReady){ toast('请先导入照片'); return; }
   if(NATIVE_MASK.busy){ toast('正在生成人像蒙版，稍等一下'); return; }
   const c=personMaskSnapshot();
@@ -15030,6 +15032,18 @@ function rebuildSubject(silent){
       return true;
     }catch(e){}
   }
+  /* 2.2.21 · MediaPipe 高清蒙版优先，直接按 256 级分辨率驱动虚化，叠加涂抹修正 */
+  if(cfg.src==='matte'&&cfg.matteChannel==='mlperson'&&typeof MLSeg!=='undefined'){
+    try{
+      const hm=MLSeg.hiData&&MLSeg.hiData();
+      if(hm&&hm.mask){
+        const composed=bokComposeMask(hm.mask,hm.W,hm.H);
+        uploadSubjectMask(composed,hm.W,hm.H);
+        if(!silent) buildPanel(true);
+        return true;
+      }
+    }catch(e){}
+  }
   const m=bokEffectiveMode(cfg.mode);
   const L=BOK.low||bokSampleLow(); if(!L) return false;
   /* 语义 matte 优先：区域工作台一键生成的主体，不依赖自动检测也不被笔迹覆盖 */
@@ -15044,9 +15058,10 @@ function detectSubject(mode,silent){
   /* v1.0.38：自动主体检测暂不支持。silent 的内部调用已全部改成 rebuildSubject，
      所以这里只拦用户主动触发；命令面板 / 深链 / 外部调用都不会绕过。 */
   /* v1.0.44：开启人像增强包后，自动主体检测走 MediaPipe 蒙版（AUTO_BOKEH_ON 仍为 false） */
-  if(!AUTO_BOKEH_ON&&!(typeof MLSeg!=='undefined'&&MLSeg.hasMask())){
+  const mlHere=(typeof MLSeg!=='undefined'&&MLSeg.hasMask());
+  if(!AUTO_BOKEH_ON&&!mlHere&&!androidHeuristicFallback()){
     if(!silent) toast(OFF_HINT_BOKEH); return false; }
-  if(!AUTO_BOKEH_ON&&typeof MLSeg!=='undefined'&&MLSeg.hasMask()){
+  if(!AUTO_BOKEH_ON&&mlHere){
     MLSeg.driveBokeh(); return true; }
   const src=LIVE.still;
   if(!src){ if(!silent) toast('请先导入照片'); return false; }
@@ -15303,7 +15318,7 @@ const ML_STATUS={off:'未开启',loading:'加载中',standby:'待分析',analyzi
 const MLSeg=(()=>{
   const KEY='iris.mlseg.on';
   let on=false; try{ on=localStorage.getItem(KEY)==='1'; }catch(e){}
-  let code='off', detail='', rt=null, mask=null, busy=false, seq=0;
+  let code='off', detail='', rt=null, mask=null, hi=null, busy=false, seq=0;
   const emit=()=>{ try{ window.dispatchEvent(new CustomEvent('iris-mlseg-change')); }catch(e){} };
   const set=(c,d)=>{ code=c; detail=d||''; emit(); };
   function hasMask(){ return !!mask&&!!SEM.aux&&SEM.aux.mlperson===mask; }
@@ -15337,7 +15352,7 @@ const MLSeg=(()=>{
     return {c,ox,oy,w,h};
   }
   function apply(out){
-    mask=out;
+    mask=out; hi=null;
     if(!SEM.aux) SEM.aux={};
     SEM.aux.mlperson=out;
     /* 只增强「主体显著性」，其余 10 通道一个字节不动 */
@@ -15374,7 +15389,7 @@ const MLSeg=(()=>{
     if(busy) return false;
     busy=true; set('loading','正在加载本地运行时…');
     try{
-      await loadScript(ML_SEG_BASE+'selfie_segmentation.js',15000);
+      await loadScript(ML_SEG_BASE+'selfie_segmentation.js',7000);
       if(typeof SelfieSegmentation!=='function') throw new Error('运行时没有暴露 SelfieSegmentation');
       rt=new SelfieSegmentation({locateFile:f=>ML_SEG_BASE+f});
       rt.setOptions({modelSelection:1,selfieMode:false});
@@ -15431,7 +15446,21 @@ const MLSeg=(()=>{
       const d=tx.getImageData(0,0,SEM.W,SEM.H).data;
       const out=new Float32Array(SEM.W*SEM.H);
       for(let k=0;k<out.length;k++){ const v=d[k*4]/255; out[k]=invert?1-v:v; }
+      /* 2.2.21 · 同时保留一份去掉黑边的高分辨率蒙版，直接驱动背景虚化时边缘更细腻 */
+      let hiMask=null;
+      try{
+        const hw=w>=h?256:Math.max(2,Math.round(256*w/h));
+        const hh=w>=h?Math.max(2,Math.round(256*h/w)):256;
+        const hc=document.createElement('canvas'); hc.width=hw; hc.height=hh;
+        const hx=hc.getContext('2d',{willReadFrequently:true});
+        hx.imageSmoothingEnabled=true; hx.imageSmoothingQuality='high';
+        hx.drawImage(mc,ox,oy,w,h,0,0,hw,hh);
+        const hd=hx.getImageData(0,0,hw,hh).data, hb=new Uint8Array(hw*hh);
+        for(let k=0;k<hb.length;k++){ const v=hd[k*4]; hb[k]=invert?255-v:v; }
+        hiMask={mask:hb,W:hw,H:hh};
+      }catch(e){ hiMask=null; }
       apply(out);
+      if(hiMask) hi=hiMask;
       set('ready','MediaPipe Selfie Segmentation · 256² 置信蒙版 → '+SEM.W+'×'+SEM.H+' matte');
       busy=false; emit(); return true;
     }catch(e){
@@ -15448,7 +15477,7 @@ const MLSeg=(()=>{
   function setEnabled(v){
     on=!!v; try{ localStorage.setItem(KEY,on?'1':'0'); }catch(e){}
     if(!on){
-      mask=null; if(SEM.aux) delete SEM.aux.mlperson;
+      mask=null; hi=null; if(SEM.aux) delete SEM.aux.mlperson;
       closeRuntime(); set('off','已关闭 · 人像增强不参与任何计算');
     }else{
       set('loading','已开启 · 正在准备…');
@@ -15461,7 +15490,7 @@ const MLSeg=(()=>{
     return on;
   }
   async function rescan(){
-    closeRuntime(); mask=null;
+    closeRuntime(); mask=null; hi=null;
     if(SEM.aux) delete SEM.aux.mlperson;
     on=true; try{ localStorage.setItem(KEY,'1'); }catch(e){}
     set('loading','正在重新检测本地人像包…');
@@ -15470,7 +15499,7 @@ const MLSeg=(()=>{
     mlSegRefresh(); return ok;
   }
   function invalidate(){
-    mask=null; if(SEM.aux) delete SEM.aux.mlperson;
+    mask=null; hi=null; if(SEM.aux) delete SEM.aux.mlperson;
     if(rt&&code!=='mock'&&code!=='off') set('standby','已换照片 · 等待重新分析');
     else if(code==='mock') set('mock','测试推理器 · 换照片后可再点「立即分析」');
     /* 开启状态下换照片，空闲时自动重算，不阻塞导入 */
@@ -15486,8 +15515,22 @@ const MLSeg=(()=>{
     if(!hasMask()){ toast('还没有人像蒙版 · 先点「立即分析」或开启增强包'); return false; }
     try{ matteToBokeh('mlperson'); return true; }catch(e){ return false; }
   }
+  /* 2.2.21 · 一键使用端侧 AI：首次点击自动打开人像增强包，加载本地 ml/ 运行时并推理 */
+  async function autoDrive(){
+    if(!on){ on=true; try{ localStorage.setItem(KEY,'1'); }catch(e){} }
+    if(code==='mock') return hasMask();
+    if(!rt){
+      const ok=await init();
+      if(!ok) return false;
+    }
+    if(!SEM.ready){ set('standby','matte 还没准备好，请稍后重试'); return false; }
+    if(hasMask()) return true;
+    const ok=await infer();
+    if(ok) mlSegRefresh();
+    return ok;
+  }
   return {status,hasMask,mean,init,infer,reapply,invalidate,setEnabled,rescan,
-    analyze,driveBokeh,useMock:()=>{const ok=mockInfer();mlSegRefresh();return ok;},
+    analyze,driveBokeh,autoDrive,hiData:()=>hi,useMock:()=>{const ok=mockInfer();mlSegRefresh();return ok;},
     emit,get on(){return on;}};
 })();
 
@@ -23186,7 +23229,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.20';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.21';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -35205,33 +35248,63 @@ function buildBokeh(p){
   head.append(hint('直接在照片上<b>涂抹</b>选取主体或虚化区域，或用「主体框微调」收范围；'
     +'共 6 种模糊样式，所有处理都是非破坏的，导出成品会一并带上。'));
   const mlOn=(typeof MLSeg!=='undefined'&&MLSeg.hasMask());
+  const hasML=(typeof MLSeg!=='undefined');
+  const nativeOK=!!nativeMaskBridge();
+  const heuristicOK=AUTO_BOKEH_ON||androidHeuristicFallback();
   if(!AUTO_BOKEH_ON){
     const n=document.createElement('div'); n.className='off-note';
-    n.innerHTML='ⓘ <b>自动主体检测暂不支持</b>：识别与边缘还不够稳定，打磨完成后恢复；'
-      +'6 种模糊样式、涂抹选取、主体框微调、虚化参数与一键风格照常可用。'
-      +(mlOn?'<br><b style="color:var(--accent)">已启用 MediaPipe 人像增强包</b>：下方按钮改由 AI 人像蒙版驱动虚化。'
-             :'<br>可在「页面中心 → MediaPipe 人像增强包（测试版）」里启用端侧人像蒙版。');
+    if(mlOn){
+      n.innerHTML='ⓘ <b style="color:var(--accent)">已启用端侧 AI 人像蒙版</b>：'
+        +'下方按钮直接用本机模型驱动背景虚化；主体不准时仍可涂抹修正。';
+    } else if(hasML&&!nativeOK){
+      n.innerHTML='ⓘ <b>端侧 AI 人像分割可用</b>：点下方「一键检测主体并虚化背景」，'
+        +'会自动加载本机人像模型生成蒙版（首次约 1–3 秒，之后直接复用）；照片不出设备。'
+        +'<br>也可直接用下方「涂抹选取主体 / 虚化区域」手动划定范围。';
+    } else {
+      n.innerHTML='ⓘ <b>自动主体检测暂不支持</b>：识别与边缘还不够稳定，打磨完成后恢复；'
+        +'6 种模糊样式、涂抹选取、主体框微调、虚化参数与一键风格照常可用。'
+        +(hasML?'<br>可在「页面中心 → MediaPipe 人像增强包（测试版）」里启用端侧人像蒙版。':'');
+    }
     head.append(n);
   }
-  const off=(AUTO_BOKEH_ON||mlOn)?null:OFF_HINT_BOKEH;
+  const off=(AUTO_BOKEH_ON||mlOn||heuristicOK)?null:OFF_HINT_BOKEH;
   const modeRow=document.createElement('div'); modeRow.className='row';
   modeRow.append(chipRow([{id:'auto',name:'◉ 自动识别',off},
     {id:'person',name:'人物',off},{id:'object',name:'物品',off}],
     bk.mode||'auto',id=>mutate(()=>{state.bokeh.mode=id;buildPanel(true);})));
   head.append(modeRow);
-  const nativeOK=!!nativeMaskBridge();
-  const go=document.createElement('button'); go.className='btn accent'+(off&&!nativeOK?' off':'');
+  const runAuto=async(btn)=>{
+    if(nativeOK){ requestNativeMask(); return; }
+    if(mlOn){ MLSeg.driveBokeh(); return; }
+    if(hasML){
+      const old=btn?btn.textContent:'';
+      if(btn){ btn.disabled=true; btn.textContent='正在用端侧 AI 分割主体…'; }
+      let ok=false;
+      try{ ok=await MLSeg.autoDrive(); }catch(e){ ok=false; }
+      if(ok&&MLSeg.hasMask()){
+        MLSeg.driveBokeh();
+        toast('端侧 AI 人像蒙版已生成 · 背景虚化已开启');
+        try{ if(typeof buildPanel==='function') buildPanel(true); }catch(e){}
+        return;
+      }
+      if(btn){ btn.disabled=false; btn.textContent=old; }
+    }
+    if(heuristicOK) detectSubject(bk.mode||'auto');
+    else toast('端侧 AI 人像模型暂不可用；可用下方「涂抹选取主体 / 虚化区域」手动划定');
+  };
+  const go=document.createElement('button'); go.className='btn accent'+((off&&!nativeOK&&!hasML)?' off':'');
   go.style.cssText='width:100%;padding:11px;margin:8px 0 6px;font-size:12.5px';
-  go.textContent=nativeOK?'✦ 一键虚化背景 · 系统人像分割（iOS）'
-    :(mlOn?'✦ 用 AI 人像蒙版驱动背景虚化':'✦ 一键检测主体并虚化背景');
+  go.textContent=nativeOK?'✦ 一键虚化背景 · 系统人像分割'
+    :(mlOn?'✦ 用端侧 AI 人像蒙版虚化背景'
+          :(hasML?'✦ 一键检测主体并虚化背景 · 端侧 AI':'✦ 一键检测主体并虚化背景'));
   if(nativeOK){
     go.onclick=()=>requestNativeMask();
-    const nb=button(NATIVE_MASK.ready?'↻ 重新分割人像（iOS 系统）':'◎ 人像分割（iOS 系统 Vision）',()=>requestNativeMask());
+    const nb=button(NATIVE_MASK.ready?'↻ 重新分割人像（系统）':'◎ 人像分割（系统）',()=>requestNativeMask());
     nb.style.cssText='width:100%;padding:10px;margin:0 0 8px;font-size:12px';
     head.append(go,nb);
   } else {
-    if(off){ go.setAttribute('aria-disabled','true'); go.title=off; go.onclick=()=>toast(off); }
-    else go.onclick=()=>{ if(mlOn) MLSeg.driveBokeh(); else detectSubject(bk.mode||'auto'); };
+    if(off&&!hasML){ go.setAttribute('aria-disabled','true'); go.title=off; go.onclick=()=>toast(off); }
+    else go.onclick=()=>runAuto(go);
     head.append(go);
   }
   const sw=document.createElement('div'); sw.className='row';
@@ -35311,8 +35384,8 @@ function buildBokeh(p){
   pv.append(hint('<span style="color:#7ba7ff">蓝色</span>＝保持清晰的主体，<span style="color:#4a7fb5">蓝紫</span>＝会被虚化的背景；虚线是主体框。'));
   pv.append(bokPreviewCanvas());
   const prow=document.createElement('div'); prow.className='row'; prow.style.marginTop='7px';
-  const reBtn=button('↻ 重新检测',()=>nativeMaskBridge()?requestNativeMask():detectSubject(bk.mode||'auto'));
-  if(!AUTO_BOKEH_ON&&!nativeMaskBridge()){
+  const reBtn=button('↻ 重新检测',()=>runAuto(reBtn));
+  if(!AUTO_BOKEH_ON&&!nativeMaskBridge()&&!hasML&&!heuristicOK){
     reBtn.classList.add('off'); reBtn.setAttribute('aria-disabled','true');
     reBtn.title=OFF_HINT_BOKEH; reBtn.onclick=()=>toast(OFF_HINT_BOKEH);
   }
