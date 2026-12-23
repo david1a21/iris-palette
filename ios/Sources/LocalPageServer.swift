@@ -226,7 +226,7 @@ final class LocalPageServer {
             while true {
                 let chunk = fh.readData(ofLength: 262144)
                 if chunk.isEmpty { break }
-                if !writeAll(client, chunk) { break }
+                if !Self.writeAll(client, chunk) { break }
             }
             return
         }
