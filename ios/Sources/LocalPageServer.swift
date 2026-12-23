@@ -98,6 +98,9 @@ final class LocalPageServer {
                 if errno == EINTR { continue }
                 break
             }
+            var tv = timeval(tv_sec: 15, tv_usec: 0)
+            _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+            _ = setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
             queue.async { [weak self] in self?.serve(client) }
         }
     }
@@ -115,7 +118,7 @@ final class LocalPageServer {
     private func serve(_ client: Int32) {
         defer { close(client) }
 
-        var buf = [UInt8](repeating: 0, count: 65536)
+        var buf = [UInt8](repeating: 0, count: 16384)
         var data = Data()
         var headerEnd = -1
         let marker = Data("\r\n\r\n".utf8)
@@ -124,7 +127,7 @@ final class LocalPageServer {
                 Darwin.read(client, raw.baseAddress, raw.count)
             }
             if n <= 0 { break }
-            data.append(contentsOf: buf[0..<n])
+            if n < buf.count { data.append(contentsOf: buf[0..<n]) } else { data.append(contentsOf: buf) }
             if let r = data.range(of: marker) { headerEnd = r.upperBound }
         }
         guard headerEnd >= 0 else { return }
@@ -150,7 +153,7 @@ final class LocalPageServer {
                 Darwin.read(client, raw.baseAddress, want)
             }
             if n <= 0 { break }
-            body.append(contentsOf: buf[0..<n])
+            if n < buf.count { body.append(contentsOf: buf[0..<n]) } else { body.append(contentsOf: buf) }
         }
 
         if method == "OPTIONS" {
@@ -205,40 +208,71 @@ final class LocalPageServer {
         }
         let cacheRoot = cacheDir().standardizedFileURL.path
         for fileURL in candidates {
-            let okScope = fileURL.path.hasPrefix(cacheRoot)
-                || fileURL.path.hasPrefix(baseDir.path)
-                || (bundleRoot != nil && fileURL.path.hasPrefix(bundleRoot!))
-            guard okScope, let fileData = try? Data(contentsOf: fileURL) else { continue }
-            respond(client, status: "200 OK", type: Self.mimeType(for: rel), body: fileData, cors: true)
+            let okScope = fileURL.path.hasPrefix(cacheRoot + "/")
+                || fileURL.path.hasPrefix(baseDir.path + "/")
+                || (bundleRoot != nil && fileURL.path.hasPrefix(bundleRoot! + "/"))
+            guard okScope else { continue }
+            // HEAD 只发响应头，不读文件正文；大文件流式分块发送，不再一次性读进内存再整份复制一份
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
+                  let sizeNum = attrs[.size] as? NSNumber else { continue }
+            let fileSize = sizeNum.int64Value
+            let cacheControl = Self.isStaticAsset(rel)
+                ? "private, max-age=86400, immutable" : "no-store"
+            sendHeaders(client, status: "200 OK", type: Self.mimeType(for: rel),
+                        length: fileSize, cacheControl: cacheControl, cors: true)
+            if method == "HEAD" { return }
+            guard let fh = try? FileHandle(forReadingFrom: fileURL) else { return }
+            defer { try? fh.close() }
+            while true {
+                let chunk = fh.readData(ofLength: 262144)
+                if chunk.isEmpty { break }
+                if !writeAll(client, chunk) { break }
+            }
             return
         }
         respond(client, status: "404 Not Found", type: "text/plain; charset=utf-8",
                 body: Data("not found".utf8))
     }
 
-    private func respond(_ client: Int32, status: String, type: String, body: Data, cors: Bool = false) {
-        var header = "HTTP/1.1 \(status)\r\n"
-        header += "Content-Type: \(type)\r\n"
-        header += "Content-Length: \(body.count)\r\n"
-        header += "Cache-Control: no-store\r\n"
-        if cors {
-            header += "Access-Control-Allow-Origin: *\r\n"
-            header += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
-            header += "Access-Control-Allow-Headers: Content-Type\r\n"
-        }
-        header += "Connection: close\r\n\r\n"
+    /// ml/、models/、ort/ 下的模型与运行时二进制属于版本化静态资源：
+    /// 允许 WebKit 磁盘缓存 24h，二次加载不再每次经本机 socket 重传 5MB+ 的 wasm / tflite。
+    private static func isStaticAsset(_ rel: String) -> Bool {
+        rel.hasPrefix("ml/") || rel.hasPrefix("models/") || rel.hasPrefix("ort/")
+    }
 
-        var out = Data(header.utf8)
-        out.append(body)
-        out.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress else { return }
+    private static func writeAll(_ client: Int32, _ data: Data) -> Bool {
+        return data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return true }
             var offset = 0
             while offset < raw.count {
                 let n = Darwin.write(client, base.advanced(by: offset), raw.count - offset)
-                if n <= 0 { break }
+                if n < 0 && errno == EINTR { continue }
+                if n <= 0 { return false }
                 offset += n
             }
+            return true
         }
+    }
+
+    private func sendHeaders(_ client: Int32, status: String, type: String,
+                             length: Int64, cacheControl: String, cors: Bool) {
+        var header = "HTTP/1.1 \(status)\r\n"
+        header += "Content-Type: \(type)\r\n"
+        header += "Content-Length: \(length)\r\n"
+        header += "Cache-Control: \(cacheControl)\r\n"
+        if cors {
+            header += "Access-Control-Allow-Origin: *\r\n"
+            header += "Access-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\n"
+            header += "Access-Control-Allow-Headers: Content-Type\r\n"
+        }
+        header += "Connection: close\r\n\r\n"
+        _ = Self.writeAll(client, Data(header.utf8))
+    }
+
+    private func respond(_ client: Int32, status: String, type: String, body: Data, cors: Bool = false) {
+        sendHeaders(client, status: status, type: type, length: Int64(body.count),
+                    cacheControl: "no-store", cors: cors)
+        _ = Self.writeAll(client, body)
     }
 
     /// 按扩展名给 Content-Type：wasm / mjs / onnx 这三个浏览器和 WebAssembly 都很挑，
@@ -249,13 +283,14 @@ final class LocalPageServer {
         case "html", "htm": return "text/html; charset=utf-8"
         case "js", "mjs":   return "application/javascript; charset=utf-8"
         case "wasm":        return "application/wasm"
-        case "onnx":        return "application/octet-stream"
+        case "onnx", "tflite", "binarypb": return "application/octet-stream"
         case "json":        return "application/json; charset=utf-8"
         case "css":         return "text/css; charset=utf-8"
         case "png":         return "image/png"
         case "jpg", "jpeg": return "image/jpeg"
         case "svg":         return "image/svg+xml"
         case "woff2":       return "font/woff2"
+        case "webp":        return "image/webp"
         default:            return "application/octet-stream"
         }
     }

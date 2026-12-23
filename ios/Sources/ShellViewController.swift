@@ -16,6 +16,7 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
     private let liveExporter = LiveExportCoordinator()
     private let pageServer = LocalPageServer()   /* 页面走 http://127.0.0.1，相机才被认作安全上下文 */
     private var loadedPageSHA: String?          /* 当前正在显示的页面哈希，用于判断热更新是否真的换了内容 */
+    private var lastHotCheckNetworkError = false
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
     override var prefersHomeIndicatorAutoHidden: Bool { false }
@@ -236,13 +237,21 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
         case "liveNote":
             alert("导出提示", (body["msg"] as? String) ?? "")
         case "hotUpdateCheck":
-            HotUpdate.checkInBackground { [weak self] _ in
-                DispatchQueue.main.async { self?.offerHotUpdate() }
+            lastHotCheckNetworkError = false
+            HotUpdate.checkInBackground { [weak self] status in
+                DispatchQueue.main.async {
+                    if status == "__error__" { self?.lastHotCheckNetworkError = true }
+                    self?.offerHotUpdate()
+                }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 14) { [weak self] in
                 guard let self = self else { return }
                 if HotUpdate.pendingPage() == nil && self.presentedViewController == nil {
-                    self.alert("已是最新版本", "当前页面已经是线上最新版本，无需再下载。")
+                    if self.lastHotCheckNetworkError {
+                        self.alert("暂时连不上更新服务器", "当前网络访问更新源超时，可稍后再点一次检查更新；不影响现在修图。")
+                    } else {
+                        self.alert("已是最新版本", "当前页面已经是线上最新版本，无需再下载。")
+                    }
                 }
             }
         case "segmentPerson":

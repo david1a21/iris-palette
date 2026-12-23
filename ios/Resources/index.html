@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.22">
+<meta name="iris-version" content="2.2.23">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -12385,7 +12385,9 @@ function irisToggleReco(force){
   });
   return RECO.collapsed;
 }
+const _photoSceneCache=new WeakMap();
 function analyzePhotoScene(source){
+  if(source&&_photoSceneCache.has(source)) return _photoSceneCache.get(source);
   const N=64, c=document.createElement('canvas'); c.width=c.height=N;
   const x=c.getContext('2d',{willReadFrequently:true});
   const LV=(typeof LIVE!=='undefined')?LIVE:null;
@@ -12431,6 +12433,7 @@ function analyzePhotoScene(source){
   const a3=sc.skin>0.13?'人像感':(sc.green>0.19?'绿植风景':(sc.blue>0.17?'天空蓝调':
            (sc.lowLight?'夜景':(sc.flat?'柔和通透':'通用'))));
   sc.label=a1+' · '+a2+' · '+a3;
+  if(source) _photoSceneCache.set(source,sc);
   return sc;
 }
 function recoNeeds(sc){
@@ -14680,7 +14683,7 @@ function semBoxBlur(src,W,H,r){
   }
   return out;
 }
-const SEM={tex:null,W:0,H:0,ready:false,hash:'',stats:null,canvas:null,matteCanvas:null,buf:null,busy:false};
+const SEM={tex:null,W:0,H:0,ready:false,hash:'',stats:null,canvas:null,matteCanvas:null,buf:null,busy:false,reqSeq:0};
 /* 区域工作台：四个 matte 通道的键、显示名与伪彩色 */
 const ZONE_KEYS=['skin','sky','bg','hi'];
 const ZONE_META=[
@@ -15128,209 +15131,259 @@ function clearSubject(){
   buildPanel(true); requestRender();
 }
 
-function analyzeSemantic(source,force){
-  if(SEM.busy) return;
-  const sw=source.width||source.naturalWidth||0, sh=source.height||source.naturalHeight||0;
-  if(!sw||!sh) return;
-  /* 只从共享分析小图取像素，避免再把 6000×4000 原图缩放一次。
-     W/H 与 hash 仍按原图尺寸算，matte 分辨率与语义完全不变。 */
+/* 2.2.23 · 语义分割纯计算内核：只依赖数学与 TypedArray，不碰 DOM / WebGL。
+   同一个函数既在主线程兜底直接调用，也通过 Blob 转成字符串丢进 Web Worker 执行，
+   保证 Worker 与主线程结果逐字节一致，不把重复代码维护两份。 */
+function semComputeCore(d,W,H,meta){
+  const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+  const sstep=(a,b,v)=>{ const t=Math.max(0,Math.min(1,(v-a)/(b-a||1e-6))); return t*t*(3-2*t); };
+  const n=W*H, lum=new Float32Array(n),
+        sk=new Float32Array(n), sy=new Float32Array(n), hr=new Float32Array(n), hi=new Float32Array(n);
+  const Cr=new Float32Array(n), Cb=new Float32Array(n),
+        mxA=new Float32Array(n), satA=new Float32Array(n), rA=new Float32Array(n),
+        gA=new Float32Array(n), bA=new Float32Array(n);
+  let crSum=0,cbSum=0,cwSum=0,cksum=0;
+  for(let j=0;j<H;j++)for(let i2=0;i2<W;i2++){
+    const p=(j*W+i2)*4, idx=j*W+i2;
+    const r=d[p]/255,g=d[p+1]/255,b=d[p+2]/255;
+    rA[idx]=r;gA[idx]=g;bA[idx]=b;
+    const mx=Math.max(r,g,b), mn=Math.min(r,g,b), sat=mx-mn;
+    const Y=.299*r+.587*g+.114*b; lum[idx]=Y;
+    mxA[idx]=mx; satA[idx]=sat;
+    const cr=(r-Y)*.713+.5, cb=(b-Y)*.565+.5; Cr[idx]=cr; Cb[idx]=cb;
+    if(((j*37+i2*17)%97)===0) cksum=(cksum+Math.round(Y*255)*31)|0;
+    if(r>g*1.02&&r>b*1.04&&cr>.48&&cr<.73&&cb>.38&&cb<.63&&sat>.05&&sat<.66&&mx>.28){
+      const w=sat*mx; crSum+=cr*w; cbSum+=cb*w; cwSum+=w;
+    }
+  }
+  const crC=cwSum>1e-5?crSum/cwSum:.565, cbC=cwSum>1e-5?cbSum/cwSum:.485;
+  for(let j=0;j<H;j++)for(let i2=0;i2<W;i2++){
+    const idx=j*W+i2, yy=j/H;
+    const r=rA[idx],g=gA[idx],b=bA[idx],Y=lum[idx],mx=mxA[idx],sat=satA[idx];
+    let a=0;
+    if(r>.26&&r>g*1.015&&g>b*.88&&r-b>.045&&sat>.045&&sat<.68&&mx>.27){
+      const dcr=(Cr[idx]-crC)/.058, dcb=(Cb[idx]-cbC)/.052;
+      a=Math.exp(-.5*(dcr*dcr+dcb*dcb));
+      a*=sstep(.26,.46,mx)*(1-sstep(.48,.70,sat));
+      a*=.78+.22*sstep(.42,.06,Math.abs(i2/W-.5));
+    }
+    sk[idx]=clamp(a,0,1);
+    let t=0;
+    if(b>r*1.01&&b>=g*.93&&Y>.20){
+      t=sstep(0,.20,b-r)*sstep(.18,.46,Y)*sstep(.70,.26,yy)*(1-sstep(.30,.54,sat));
+      t*=1-.35*clamp(Math.abs(lum[idx]-lum[Math.max(0,j-1)*W+i2])*5,0,1);
+    }
+    sy[idx]=clamp(t,0,1);
+    hr[idx]=sstep(.36,.08,Y)*(1-sstep(.05,.28,sat));
+    hi[idx]=sstep(.60,.96,Y);
+  }
+  for(let j=0;j<H;j++){
+    let row=0; for(let i2=0;i2<W;i2++) row+=sy[j*W+i2];
+    row/=W;
+    const boost=sstep(.04,.26,row);
+    for(let i2=0;i2<W;i2++) sy[j*W+i2]*=.35+.65*boost;
+  }
+  const hash=meta.baseHash+'#'+cksum+'#'+Math.round(crC*1000)+'x'+Math.round(cbC*1000);
+  let S=semSmooth(sk,W,H,lum), Y2=semSmooth(sy,W,H,lum),
+      R=semSmooth(hr,W,H,lum), I=semSmooth(hi,W,H,lum);
+  const rad=Math.max(2,Math.round(Math.min(W,H)*.055));
+  const regS=semBoxBlur(S,W,H,rad), regY=semBoxBlur(Y2,W,H,rad);
+  for(let q2=0;q2<n;q2++){
+    S[q2]=clamp(S[q2]*.66+regS[q2]*.34,0,1);
+    Y2[q2]=clamp(Y2[q2]*.64+regY[q2]*.36,0,1);
+  }
+  S=semSmooth(S,W,H,lum); Y2=semSmooth(Y2,W,H,lum);
+  R=semSmooth(R,W,H,lum); I=semSmooth(I,W,H,lum);
+  const edge=new Float32Array(n), veg0=new Float32Array(n),
+        water0=new Float32Array(n), subj0=new Float32Array(n);
+  for(let j=0;j<H;j++)for(let i2=0;i2<W;i2++){
+    const k=j*W+i2;
+    const r=rA[k],g=gA[k],b=bA[k],Y=lum[k],sat=satA[k];
+    const lx=k>0?lum[k-1]:Y, rx=k+1<n?lum[k+1]:Y,
+          uy=j>0?lum[k-W]:Y, dy=j<H-1?lum[k+W]:Y;
+    const gx=Math.abs(rx-lx), gy=Math.abs(dy-uy);
+    const e=clamp((gx+gy)*2.35,0,1);
+    edge[k]=e;
+    let v=0;
+    if(g>r*1.035&&g>b*1.015&&sat>.045&&sat<.54&&Y>.10&&Y<.80){
+      v=sstep(.015,.13,g-r)*sstep(.015,.11,g-b)*sstep(.10,.30,Y)*(1-sstep(.72,.92,Y));
+      v*=1-.42*e;
+    }
+    veg0[k]=clamp(v,0,1);
+    let wt=0;
+    if(b>r*1.035&&b>=g*.96&&Y>.16&&Y<.82&&j>H*.24){
+      wt=sstep(.015,.16,b-r)*sstep(.16,.38,Y)*(1-sstep(.30,.56,sat));
+      wt*=(1-sstep(.16,.38,b-g))*(1-.52*e)*(1-.70*Y2[k]);
+    }
+    water0[k]=clamp(wt,0,1);
+    const u=(i2+.5)/W, vv=(j+.5)/H;
+    const du=(u-.5)/.40, dv=(vv-.52)/.48;
+    const core=Math.exp(-(du*du+dv*dv)*1.05);
+    const contrast=clamp(e*2.3+.20,0,1);
+    subj0[k]=clamp(core*(.32+.68*contrast)+S[k]*.58+R[k]*.10-Y2[k]*.62,0,1);
+  }
+  for(let q3=0;q3<n;q3++){
+    S[q3]*=1-.20*edge[q3];
+    Y2[q3]*=1-.16*edge[q3];
+  }
+  let V=semSmooth(veg0,W,H,lum), Wt=semSmooth(water0,W,H,lum),
+      Sub=semSmooth(subj0,W,H,lum);
+  const regV=semBoxBlur(V,W,H,Math.max(2,Math.round(rad*.7))),
+        regW=semBoxBlur(Wt,W,H,Math.max(2,Math.round(rad*.7)));
+  for(let q3=0;q3<n;q3++){
+    V[q3]=clamp(V[q3]*.70+regV[q3]*.30,0,1);
+    Wt[q3]=clamp(Wt[q3]*.68+regW[q3]*.32,0,1);
+  }
+  V=semSmooth(V,W,H,lum); Wt=semSmooth(Wt,W,H,lum);
+  const comp=semLargestComponent(Sub,W,H,.40);
+  let subMax=1e-4;
+  for(let q3=0;q3<n;q3++){
+    Sub[q3]*=.28+.72*comp[q3];
+    if(Sub[q3]>subMax) subMax=Sub[q3];
+  }
+  for(let q3=0;q3<n;q3++) Sub[q3]=clamp(Sub[q3]/subMax,0,1);
+  /* 水体行一致性只改 Wt，与主线程 MLSeg.reapply() 改 subject 互不干扰，可提前在 Worker 做完 */
+  for(let j=0;j<H;j++){
+    let row=0;for(let i2=0;i2<W;i2++)row+=Wt[j*W+i2];
+    row/=W;
+    const boost=sstep(.03,.20,row);
+    for(let i2=0;i2<W;i2++)Wt[j*W+i2]*=.32+.68*boost;
+  }
+  const skinComp=semLargestComponent(S,W,H,.36);
+  for(let q3=0;q3<n;q3++)S[q3]*=.62+.38*skinComp[q3];
+  let sv=0,sw=0,se=0;
+  for(let q3=0;q3<n;q3++){ sv+=V[q3]; sw+=Wt[q3]; se+=edge[q3]; }
+  const buf=new Uint8Array(n*4);
+  let ss=0,ys=0,hs=0,ls=0;
+  for(let q2=0;q2<n;q2++){
+    let a=S[q2], t=Y2[q2];
+    a*=1-.62*t; t*=1-.72*a;
+    a=clamp(a,0,1); t=clamp(t,0,1);
+    const u=clamp(R[q2],0,1), v=clamp(I[q2],0,1);
+    buf[q2*4]=Math.round(a*255); buf[q2*4+1]=Math.round(t*255);
+    buf[q2*4+2]=Math.round(u*255); buf[q2*4+3]=Math.round(v*255);
+    ss+=a; ys+=t; hs+=u; ls+=lum[q2];
+  }
+  return {buf, edge, veg:V, water:Wt, subject:Sub,
+    sums:{ss,ys,hs,ls,sv,sw,se}, crC, cbC, hash};
+}
+
+/* Worker 惰性单例：常驻复用，不在每次分割时反复 new / terminate。
+   环境禁用 Blob Worker 时返回 null，自动退回主线程同步计算（结果一致）。 */
+const SEM_WORKER={w:null, failed:false, seq:0, jobs:new Map()};
+function semWorkerGet(){
+  if(SEM_WORKER.w||SEM_WORKER.failed) return SEM_WORKER.w;
+  try{
+    const parts=[semBoxBlur,semSmooth,semLargestComponent,semComputeCore].map(f=>f.toString());
+    const code=parts.join('\n')+'\nself.onmessage=function(e){var m=e.data;try{var r=semComputeCore(m.d,m.W,m.H,m.meta);self.postMessage({id:m.id,ok:true,r:r},[r.buf.buffer,r.edge.buffer,r.veg.buffer,r.water.buffer,r.subject.buffer]);}catch(err){self.postMessage({id:m.id,ok:false,msg:String(err&&err.message||err)});}};';
+    const url=URL.createObjectURL(new Blob([code],{type:'application/javascript'}));
+    const w=new Worker(url);
+    setTimeout(()=>{ try{ URL.revokeObjectURL(url); }catch(e){} },5000);
+    w.onmessage=function(e){
+      const m=e.data||{}, job=SEM_WORKER.jobs.get(m.id);
+      if(!job) return;
+      SEM_WORKER.jobs.delete(m.id);
+      job.resolve(m.ok?m.r:{__err:m.msg||'worker failed'});
+    };
+    w.onerror=function(){
+      SEM_WORKER.failed=true;
+      try{ w.terminate(); }catch(e){}
+      SEM_WORKER.w=null;
+      SEM_WORKER.jobs.forEach(j=>j.resolve(null));
+      SEM_WORKER.jobs.clear();
+    };
+    SEM_WORKER.w=w;
+    return w;
+  }catch(e){ SEM_WORKER.failed=true; return null; }
+}
+/* 返回 Promise<result|null>：失败时返回 null（d 的 buffer 可能已转移给 Worker，绝不在此处重算） */
+function semRunCompute(d,W,H,meta){
+  const w=semWorkerGet();
+  if(!w) return Promise.resolve(null);
+  const id=++SEM_WORKER.seq;
+  return new Promise(resolve=>{
+    SEM_WORKER.jobs.set(id,{resolve});
+    try{ w.postMessage({id,d,W,H,meta},[d.buffer]); }
+    catch(e){ SEM_WORKER.jobs.delete(id); resolve(null); }
+  }).then(r=>(r&&r.__err)?null:r);
+}
+/* createImageBitmap 在解码/合成线程完成缩放，主线程不执行大图 drawImage 光栅化；
+   不支持时回退到小画布直接 drawImage（保持原有结果口径）。 */
+async function semExtractPixels(source,W,H){
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+  const x=cv.getContext('2d',{willReadFrequently:true});
+  if(typeof createImageBitmap==='function'){
+    try{
+      const bm=await createImageBitmap(source,{resizeWidth:W,resizeHeight:H,resizeQuality:'medium'});
+      try{ x.drawImage(bm,0,0,W,H); }finally{ try{ bm.close&&bm.close(); }catch(e){} }
+      return {cv, data:x.getImageData(0,0,W,H).data};
+    }catch(e){}
+  }
   const pxSrc=(typeof LIVE!=='undefined'&&LIVE.analysis&&source===LIVE.still)?LIVE.analysis:source;
-  /* 精度档：快速 0.65× / 标准 1× / 精细 2×（更高分辨率 matte，边缘更贴） */
+  x.drawImage(pxSrc,0,0,W,H);
+  return {cv, data:x.getImageData(0,0,W,H).data};
+}
+
+function analyzeSemantic(source,force){
+  const sw=source&&(source.width||source.naturalWidth)||0, sh=source&&(source.height||source.naturalHeight)||0;
+  if(!sw||!sh) return Promise.resolve(false);
   const q=(state&&state.sem&&state.sem.quality)||'standard';
   const mul=q==='fine'?2:(q==='fast'?.65:1);
   const limit=Math.round(SEM_MAX*mul);
   const k=Math.min(1,limit/Math.max(sw,sh));
   const W=Math.max(16,Math.round(sw*k)), H=Math.max(16,Math.round(sh*k));
-  let hash=W+'x'+H+'@'+sw+'x'+sh+'#'+q;
+  const baseHash=W+'x'+H+'@'+sw+'x'+sh+'#'+q;
+  /* 用递增请求号取代旧的 SEM.busy 硬丢弃：连续换图时只应用最后一次请求的结果 */
+  const reqId=++SEM.reqSeq;
   SEM.busy=true;
-  try{
-    const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
-    const x=cv.getContext('2d',{willReadFrequently:true});
-    x.drawImage(pxSrc,0,0,W,H);
-    const d=x.getImageData(0,0,W,H).data;
-    const n=W*H, lum=new Float32Array(n),
-          sk=new Float32Array(n), sy=new Float32Array(n), hr=new Float32Array(n), hi=new Float32Array(n);
-    /* 第一遍：亮度 + 肤色色度样本，用加权直方图估计「本张照片的肤色中心」。
-       固定 Cr/Cb 阈值对不同人种、暖光人像偏差很大；自适应中心明显更准。 */
-    let crSum=0,cbSum=0,cwSum=0,cksum=0;
-    const Cr=new Float32Array(n), Cb=new Float32Array(n),
-          mxA=new Float32Array(n), satA=new Float32Array(n), rA=new Float32Array(n),
-          gA=new Float32Array(n), bA=new Float32Array(n);
-    for(let j=0;j<H;j++)for(let i2=0;i2<W;i2++){
-      const p=(j*W+i2)*4, idx=j*W+i2;
-      const r=d[p]/255,g=d[p+1]/255,b=d[p+2]/255;
-      rA[idx]=r;gA[idx]=g;bA[idx]=b;
-      const mx=Math.max(r,g,b), mn=Math.min(r,g,b), sat=mx-mn;
-      const Y=.299*r+.587*g+.114*b; lum[idx]=Y;
-      mxA[idx]=mx; satA[idx]=sat;
-      const cr=(r-Y)*.713+.5, cb=(b-Y)*.565+.5; Cr[idx]=cr; Cb[idx]=cb;
-      if(((j*37+i2*17)%97)===0) cksum=(cksum+Math.round(Y*255)*31)|0;
-      if(r>g*1.02&&r>b*1.04&&cr>.48&&cr<.73&&cb>.38&&cb<.63&&sat>.05&&sat<.66&&mx>.28){
-        const w=sat*mx; crSum+=cr*w; cbSum+=cb*w; cwSum+=w;
-      }
-    }
-    const crC=cwSum>1e-5?crSum/cwSum:.565, cbC=cwSum>1e-5?cbSum/cwSum:.485;
-    /* 第二遍：软概率。肤色用「距肤色中心的高斯距离」而非硬阈值；
-       天空额外要求整行水平一致（避免把一两块蓝衣服当天空）。 */
-    for(let j=0;j<H;j++)for(let i2=0;i2<W;i2++){
-      const idx=j*W+i2, yy=j/H;
-      const r=rA[idx],g=gA[idx],b=bA[idx],Y=lum[idx],mx=mxA[idx],sat=satA[idx];
-      let a=0;
-      if(r>.26&&r>g*1.015&&g>b*.88&&r-b>.045&&sat>.045&&sat<.68&&mx>.27){
-        const dcr=(Cr[idx]-crC)/.058, dcb=(Cb[idx]-cbC)/.052;
-        a=Math.exp(-.5*(dcr*dcr+dcb*dcb));
-        a*=sstep(.26,.46,mx)*(1-sstep(.48,.70,sat));
-        /* 中心区先验：人像主体通常在画面中部，但不排斥边缘皮肤 */
-        a*=.78+.22*sstep(.42,.06,Math.abs(i2/W-.5));
-      }
-      sk[idx]=clamp(a,0,1);
-      let t=0;
-      if(b>r*1.01&&b>=g*.93&&Y>.20){
-        t=sstep(0,.20,b-r)*sstep(.18,.46,Y)*sstep(.70,.26,yy)*(1-sstep(.30,.54,sat));
-        /* 低纹理要求：天空比主体平滑，用局部亮度方差粗估 */
-        t*=1-.35*clamp(Math.abs(lum[idx]-lum[Math.max(0,j-1)*W+i2])*5,0,1);
-      }
-      sy[idx]=clamp(t,0,1);
-      hr[idx]=sstep(.36,.08,Y)*(1-sstep(.05,.28,sat));
-      hi[idx]=sstep(.60,.96,Y);
-    }
-    /* 天空行一致性：一行里蓝青像素占比太低则整体压掉，抑制零散误判 */
-    for(let j=0;j<H;j++){
-      let row=0; for(let i2=0;i2<W;i2++) row+=sy[j*W+i2];
-      row/=W;
-      const boost=sstep(.04,.26,row);
-      for(let i2=0;i2<W;i2++) sy[j*W+i2]*=.35+.65*boost;
-    }
-    hash+='#'+cksum+'#'+Math.round(crC*1000)+'x'+Math.round(cbC*1000);
-    /* 边缘感知平滑（两轮）→ 大窗口区域一致性（填孔 / 去孤立噪点）→ 再收一次边 */
-    let S=semSmooth(sk,W,H,lum), Y2=semSmooth(sy,W,H,lum),
-        R=semSmooth(hr,W,H,lum), I=semSmooth(hi,W,H,lum);
-    const rad=Math.max(2,Math.round(Math.min(W,H)*.055));
-    const regS=semBoxBlur(S,W,H,rad), regY=semBoxBlur(Y2,W,H,rad);
-    for(let q2=0;q2<n;q2++){
-      S[q2]=clamp(S[q2]*.66+regS[q2]*.34,0,1);
-      Y2[q2]=clamp(Y2[q2]*.64+regY[q2]*.36,0,1);
-    }
-    S=semSmooth(S,W,H,lum); Y2=semSmooth(Y2,W,H,lum);
-    R=semSmooth(R,W,H,lum); I=semSmooth(I,W,H,lum);
-    /* ============================================================
-       v4 附加语义通道（CPU 侧）
-       edge   : 亮度梯度，用来引导收缩与单独可视化
-       veg    : 绿色优势 + 中饱和 + 中低亮度
-       water  : 蓝青优势 + 中下部 + 低纹理，且与天空互斥
-       subject: 中心先验 × 局部对比 + 皮肤加成 − 天空抑制，保留最大连通块
-       ============================================================ */
-    const edge=new Float32Array(n), veg0=new Float32Array(n),
-          water0=new Float32Array(n), subj0=new Float32Array(n);
-    for(let j=0;j<H;j++)for(let i2=0;i2<W;i2++){
-      const k=j*W+i2;
-      const r=rA[k],g=gA[k],b=bA[k],Y=lum[k],sat=satA[k];
-      const lx=k>0?lum[k-1]:Y, rx=k+1<n?lum[k+1]:Y,
-            uy=j>0?lum[k-W]:Y, dy=j<H-1?lum[k+W]:Y;
-      const gx=Math.abs(rx-lx), gy=Math.abs(dy-uy);
-      const e=clamp((gx+gy)*2.35,0,1);
-      edge[k]=e;
-      /* 植被：绿占优、中等饱和、避开极亮高光与强边缘 */
-      let v=0;
-      if(g>r*1.035&&g>b*1.015&&sat>.045&&sat<.54&&Y>.10&&Y<.80){
-        v=sstep(.015,.13,g-r)*sstep(.015,.11,g-b)*sstep(.10,.30,Y)*(1-sstep(.72,.92,Y));
-        v*=1-.42*e;
-      }
-      veg0[k]=clamp(v,0,1);
-      /* 水体：蓝青、中下部、低纹理；与天空互斥，避免把蓝天算成水面 */
-      let wt=0;
-      if(b>r*1.035&&b>=g*.96&&Y>.16&&Y<.82&&j>H*.24){
-        wt=sstep(.015,.16,b-r)*sstep(.16,.38,Y)*(1-sstep(.30,.56,sat));
-        /* 青蓝水面 b 与 g 接近；b 远大于 g 的紫蓝通常是天空或暮色，压掉 */
-        wt*=(1-sstep(.16,.38,b-g))*(1-.52*e)*(1-.70*Y2[k]);
-      }
-      water0[k]=clamp(wt,0,1);
-      /* 显著性主体：中心高斯 × 局部对比，叠加皮肤、减去天空 */
-      const u=(i2+.5)/W, vv=(j+.5)/H;
-      const du=(u-.5)/.40, dv=(vv-.52)/.48;
-      const core=Math.exp(-(du*du+dv*dv)*1.05);
-      const contrast=clamp(e*2.3+.20,0,1);
-      subj0[k]=clamp(core*(.32+.68*contrast)+S[k]*.58+R[k]*.10-Y2[k]*.62,0,1);
-    }
-    /* 边缘引导精修：强边缘处适度收缩皮肤 / 天空概率，减少跨物体溢色 */
-    for(let q3=0;q3<n;q3++){
-      S[q3]*=1-.20*edge[q3];
-      Y2[q3]*=1-.16*edge[q3];
-    }
-    let V=semSmooth(veg0,W,H,lum), Wt=semSmooth(water0,W,H,lum),
-        Sub=semSmooth(subj0,W,H,lum);
-    const regV=semBoxBlur(V,W,H,Math.max(2,Math.round(rad*.7))),
-          regW=semBoxBlur(Wt,W,H,Math.max(2,Math.round(rad*.7)));
-    for(let q3=0;q3<n;q3++){
-      V[q3]=clamp(V[q3]*.70+regV[q3]*.30,0,1);
-      Wt[q3]=clamp(Wt[q3]*.68+regW[q3]*.32,0,1);
-    }
-    V=semSmooth(V,W,H,lum); Wt=semSmooth(Wt,W,H,lum);
-    /* 主体只保留最大连通块，零散小斑块衰减为弱权重 */
-    const comp=semLargestComponent(Sub,W,H,.40);
-    let subMax=1e-4;
-    for(let q3=0;q3<n;q3++){
-      Sub[q3]*=.28+.72*comp[q3];
-      if(Sub[q3]>subMax) subMax=Sub[q3];
-    }
-    for(let q3=0;q3<n;q3++) Sub[q3]=clamp(Sub[q3]/subMax,0,1);
-    SEM.aux={edge,veg:V,water:Wt,subject:Sub};
-    /* v1.0.44：精度档 / 手动重算会重建 SEM.aux，把已生成的人像蒙版挂回去 */
+  return semExtractPixels(source,W,H).then(ext=>{
+    /* 给 Worker 转移独立副本；ext.data 留在主线程从未转移，Worker 异常时可原样兜底 */
+    const transferCopy=new Uint8ClampedArray(ext.data);
+    return semRunCompute(transferCopy,W,H,{baseHash}).then(r=>{
+      if(r) return r;
+      try{ return semComputeCore(ext.data,W,H,{baseHash}); }catch(e){ return null; }
+    });
+  }).then(r=>{
+    if(reqId!==SEM.reqSeq) return false;   // 已被更新的分割请求取代
+    SEM.busy=false;
+    if(!r){ SEM.ready=false; return false; }
+    const buf=r.buf, sums=r.sums;
+    SEM.aux={edge:r.edge,veg:r.veg,water:r.water,subject:r.subject};
     try{ if(typeof MLSeg!=='undefined') MLSeg.reapply(); }catch(e){}
-    /* 水体行一致性：零散蓝点不该算水面，整行都有低纹理蓝青才成立 */
-    for(let j=0;j<H;j++){
-      let row=0;for(let i2=0;i2<W;i2++)row+=Wt[j*W+i2];
-      row/=W;
-      const boost=sstep(.03,.20,row);
-      for(let i2=0;i2<W;i2++)Wt[j*W+i2]*=.32+.68*boost;
-    }
-    /* 皮肤同样保留最大连通块，抑制孤立色斑（对人像更干净） */
-    const skinComp=semLargestComponent(S,W,H,.36);
-    for(let q3=0;q3<n;q3++)S[q3]*=.62+.38*skinComp[q3];
-    let sv=0,sw=0,su=0,se=0;
-    for(let q3=0;q3<n;q3++){ sv+=V[q3];sw+=Wt[q3];su+=Sub[q3];se+=edge[q3]; }
-
-    /* 互斥归一化：同一像素不该既是最远的天空又是最近的皮肤 */
-    const buf=new Uint8Array(n*4);
-    let ss=0,ys=0,hs=0,ls=0;
-    for(let q2=0;q2<n;q2++){
-      let a=S[q2], t=Y2[q2];
-      a*=1-.62*t; t*=1-.72*a;
-      a=clamp(a,0,1); t=clamp(t,0,1);
-      const u=clamp(R[q2],0,1), v=clamp(I[q2],0,1);
-      buf[q2*4]=Math.round(a*255); buf[q2*4+1]=Math.round(t*255);
-      buf[q2*4+2]=Math.round(u*255); buf[q2*4+3]=Math.round(v*255);
-      ss+=a; ys+=t; hs+=u; ls+=lum[q2];
-    }
-    /* GPU 纹理用原始四通道（R=skin / G=sky / B=hair / A=highlight）。
-       但 2D 画布是预乘 alpha：若把 A 当高光数据，暗部 A≈0 会把 RGB 一起清零，
-       肤色伪彩与深度预览就会整片发黑。预览画布另存一份 alpha=255 的副本，
-       高光数据仍保留在 SEM.buf 里供 CPU 侧读取。 */
-    SEM.buf=buf;
+    let su=0; const Sub=SEM.aux.subject;
+    for(let q3=0;q3<Sub.length;q3++) su+=Sub[q3];
+    const n=W*H;
     const mc=document.createElement('canvas'); mc.width=W; mc.height=H;
-    const mi=mc.getContext('2d').createImageData(W,H);
-    const rgba=new Uint8ClampedArray(n*4);
+    const mctx=mc.getContext('2d');
+    const mi=mctx.createImageData(W,H);
+    const rgba=mi.data;
     for(let q2=0;q2<n;q2++){
       const o=q2*4;
       rgba[o]=buf[o]; rgba[o+1]=buf[o+1]; rgba[o+2]=buf[o+2]; rgba[o+3]=255;
     }
-    mi.data.set(rgba); mc.getContext('2d').putImageData(mi,0,0);
-    SEM.matteCanvas=mc;
+    mctx.putImageData(mi,0,0);
+    SEM.buf=buf; SEM.matteCanvas=mc;
     gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D,SEM.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,buf);
-    SEM.W=W; SEM.H=H; SEM.ready=true; SEM.hash=hash; SEM.canvas=cv;
-    SEM.stats={skin:ss/n,sky:ys/n,hair:hs/n,lum:ls/n,cr:crC,cb:cbC,quality:q,
-      veg:sv/n,water:sw/n,subject:su/n,edge:se/n,channels:ZONE_CH_IDS.length};
+    gl.activeTexture(gl.TEXTURE0);
+    SEM.W=W; SEM.H=H; SEM.ready=true; SEM.hash=r.hash; SEM.canvas=null;
+    SEM.stats={skin:sums.ss/n,sky:sums.ys/n,hair:sums.hs/n,lum:sums.ls/n,cr:r.crC,cb:r.cbC,quality:q,
+      veg:sums.sv/n,water:sums.sw/n,subject:su/n,edge:sums.se/n,channels:ZONE_CH_IDS.length};
     if(state){
       state.sem.matteVersion=SEM_VERSION;
-      state.sem.matteHash=hash;
+      state.sem.matteHash=r.hash;
       state.sem.matteSize=W+'×'+H;
       state.sem.matteStats=SEM.stats;
     }
+    try{ requestRender(); }catch(e){}
+    try{ window.dispatchEvent(new CustomEvent('iris-sem-ready')); }catch(e){}
     if(force) toast('已重新分析画面 · '+W+'×'+H+' matte · '+({fast:'快速',standard:'标准',fine:'精细'}[q]||q));
-  }catch(e){ SEM.ready=false; }
-  finally{ SEM.busy=false; }
+    return true;
+  }).catch(()=>{
+    if(reqId===SEM.reqSeq){ SEM.busy=false; SEM.ready=false; }
+    return false;
+  });
 }
 /* ============================================================
    matte 通道工具：把同一张语义分割图导出成可被其它功能消费的灰度 mask
@@ -17131,20 +17184,27 @@ function blurBoxH(src,dst,w,h,r){
   }
 }
 function blurBoxV(src,dst,w,h,r){
-  const win=2*r+1, stride=w*4;
+  /* 行主序遍历 + 按列维护滚动累加：内存访问连续，不再按列跨步长跳动导致缓存抖动 */
+  const inv=1/(2*r+1), stride=w*4;
+  const sr=new Float32Array(stride), sg=new Float32Array(stride),
+        sb=new Float32Array(stride), sa=new Float32Array(stride);
   for(let x=0;x<w;x++){
-    const col=x*4;
-    let sr=0,sg=0,sb=0,sa=0;
+    const col=x*4; let r0=0,g0=0,b0=0,a0=0;
     for(let k=-r;k<=r;k++){
       const yy=Math.min(h-1,Math.max(0,k))*stride+col;
-      sr+=src[yy]; sg+=src[yy+1]; sb+=src[yy+2]; sa+=src[yy+3];
+      r0+=src[yy]; g0+=src[yy+1]; b0+=src[yy+2]; a0+=src[yy+3];
     }
-    for(let y=0;y<h;y++){
-      const o=y*stride+col;
-      dst[o]=sr/win; dst[o+1]=sg/win; dst[o+2]=sb/win; dst[o+3]=sa/win;
-      const ya=Math.min(h-1,y+r+1)*stride+col, yb=Math.max(0,y-r)*stride+col;
-      sr+=src[ya]-src[yb]; sg+=src[ya+1]-src[yb+1];
-      sb+=src[ya+2]-src[yb+2]; sa+=src[ya+3]-src[yb+3];
+    sr[col]=r0; sg[col]=g0; sb[col]=b0; sa[col]=a0;
+  }
+  for(let y=0;y<h;y++){
+    const row=y*stride, ya=Math.min(h-1,y+r+1)*stride, yb=Math.max(0,y-r)*stride;
+    for(let x=0;x<w;x++){
+      const o=row+x*4;
+      dst[o]=sr[x]*inv; dst[o+1]=sg[x]*inv; dst[o+2]=sb[x]*inv; dst[o+3]=sa[x]*inv;
+      sr[x]+=src[ya+x*4]-src[yb+x*4];
+      sg[x]+=src[ya+x*4+1]-src[yb+x*4+1];
+      sb[x]+=src[ya+x*4+2]-src[yb+x*4+2];
+      sa[x]+=src[ya+x*4+3]-src[yb+x*4+3];
     }
   }
 }
@@ -17192,9 +17252,13 @@ function updateBlurTextures(){
   try{
     ctx.drawImage(src,0,0,W,H);
     const base=ctx.getImageData(0,0,W,H).data;
-    const tmp=new Uint8ClampedArray(base.length);
+    if(!BLUR_ST.bufs||BLUR_ST.bufs.byteLength<base.length){
+      BLUR_ST.bufs=new Uint8ClampedArray(base.length*4);   /* base + tmp + 复用槽，总长 4*n */
+    }
+    const pool=BLUR_ST.bufs, tmp=new Uint8ClampedArray(pool.buffer,0,base.length);
     for(let lv=0;lv<3;lv++){
-      const arr=new Uint8ClampedArray(base);
+      const arr=new Uint8ClampedArray(pool.buffer,base.length*(lv+1),base.length);
+      arr.set(base);
       const r=Math.max(1,Math.round(BLUR_LEVELS[lv]*W-0.5));
       for(let it=0;it<3;it++){
         blurBoxH(arr,tmp,W,H,r);
@@ -18229,7 +18293,9 @@ function drawHistogram(){
    只改变盘面观感，不影响任何调色参数。 */
 let padToneMode='photo', photoTone=null, tonePickerOpen=false;
 try{ const m=localStorage.getItem('plate_pad_tone'); if(m==='native') padToneMode='native'; }catch(e){}
+const _photoToneCache=new WeakMap();
 function analyzePhotoTone(source){
+  if(source&&_photoToneCache.has(source)) return _photoToneCache.get(source);
   const N=48, c=document.createElement('canvas'); c.width=c.height=N;
   const x=c.getContext('2d',{willReadFrequently:true});
   const s0=(typeof LIVE!=='undefined'&&LIVE.analysis&&source===LIVE.still)?LIVE.analysis:source;
@@ -18249,11 +18315,13 @@ function analyzePhotoTone(source){
     ssum+=sat*w; lsum+=L*w; valid++;
   }
   if(!valid||wsum<1e-6) return null;
-  return {
+  const _res={
     h:((Math.atan2(sy,sx)/(Math.PI*2))+1)%1,
     s:clamp(ssum/wsum,0,1), l:clamp(lsum/wsum,0,1),
     consistency:clamp(Math.hypot(sx,sy)/wsum,0,1), samples:valid
   };
+  if(source) _photoToneCache.set(source,_res);
+  return _res;
 }
 function toneName(t){
   if(!t) return '照片色调';
@@ -20181,7 +20249,14 @@ function uploadImage(source,name,demo,opts){
   }
   /* 没有预生成的分析小图（恢复 / 实况封面 / 启动占位）时同步兜底一次 */
   if(!LIVE.analysis||LIVE.analysisFor!==source){
-    LIVE.analysis=irisAnalysisSync(source)||source; LIVE.analysisFor=source;
+    /* 2.2.23：启动 / 导入瞬间不在主线程同步 drawImage 一张 1024 大画布（会排队光栅化，
+       首个 getImageData 被迫同步等整张图栅格化完）。先直接引用原图供首帧小图取样，
+       再在后台用 createImageBitmap 生成共享小图并替换。 */
+    LIVE.analysis=source; LIVE.analysisFor=source;
+    const ref=source;
+    irisAnalysisAsync(ref).then(c=>{
+      if(c&&LIVE.still===ref&&LIVE.analysisFor===ref){ LIVE.analysis=c; LIVE.analysisFor=ref; }
+    }).catch(()=>{});
   }
   /* 超过 GPU 纹理上限：预览用缩小纹理，fullSource 留给导出 */
   const up=irisPreviewTexture(source);
@@ -23326,7 +23401,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.22';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.23';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-17';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */

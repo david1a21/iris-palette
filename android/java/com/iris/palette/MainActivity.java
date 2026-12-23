@@ -418,7 +418,19 @@ public class MainActivity extends Activity {
 
 
     /* ================= 页面热更新（内容哈希判定） ================= */
-    private static final String HOT_MANIFEST = "https://raw.githubusercontent.com/david1a21/iris-palette/main/web/hot-update.json";
+    /* 国内网络：raw.githubusercontent.com 常被阻断，优先走 Pages 与 jsDelivr 镜像，raw 只做最后兜底 */
+    private static final String[] HOT_MANIFESTS = {
+        "https://irisplus.pages.dev/hot-update.json",
+        "https://fastly.jsdelivr.net/gh/david1a21/iris-palette@main/web/hot-update.json",
+        "https://gcore.jsdelivr.net/gh/david1a21/iris-palette@main/web/hot-update.json",
+        "https://raw.githubusercontent.com/david1a21/iris-palette/main/web/hot-update.json"
+    };
+    private static final String[] HOT_PAGE_FALLBACKS = {
+        "https://irisplus.pages.dev/index.html",
+        "https://fastly.jsdelivr.net/gh/david1a21/iris-palette@main/web/index.html",
+        "https://gcore.jsdelivr.net/gh/david1a21/iris-palette@main/web/index.html",
+        "https://raw.githubusercontent.com/david1a21/iris-palette/main/web/index.html"
+    };
 
     private static String sha256Of(InputStream in) {
         try {
@@ -601,25 +613,78 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return ""; }
     }
 
+    private static String withCacheBuster(String u) {
+        if (u == null || u.contains("raw.githubusercontent.com")) return u;
+        return u + (u.contains("?") ? "&" : "?") + "_t=" + System.currentTimeMillis();
+    }
+
+    private String fetchManifestJson() {
+        for (String base : HOT_MANIFESTS) {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(withCacheBuster(base)).openConnection();
+                c.setConnectTimeout(5000);
+                c.setReadTimeout(6000);
+                c.setRequestProperty("Cache-Control", "no-store");
+                if (c.getResponseCode() == 200) {
+                    String json = readTextStream(c.getInputStream());
+                    if (json != null && json.contains("sha256")) {
+                        Log.i("IrisHot", "清单来自 " + base);
+                        return json;
+                    }
+                }
+            } catch (Exception e) {
+                Log.i("IrisHot", "清单源不可用，换下一个：" + base);
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }
+        return null;
+    }
+
+    private byte[] fetchVerifiedPage(String pageUrl, String expectedSha) {
+        HttpURLConnection pc = null;
+        try {
+            pc = (HttpURLConnection) new URL(withCacheBuster(pageUrl)).openConnection();
+            pc.setConnectTimeout(12000);
+            pc.setReadTimeout(20000);
+            pc.setRequestProperty("Cache-Control", "no-store");
+            if (pc.getResponseCode() != 200) return null;
+            byte[] data = readAllBytes(pc.getInputStream());
+            if (data == null) return null;
+            if (!expectedSha.equals(sha256Bytes(data))) {
+                Log.w("IrisHot", "下载页面哈希不匹配（可能是 CDN 旧缓存），换源重试");
+                return null;
+            }
+            return data;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (pc != null) pc.disconnect();
+        }
+    }
+
+    private String activeVersionText() {
+        if (activePageFile == null) return "";
+        File metaParent = activePageFile.getParentFile();
+        return metaParent != null ? slotVersion(metaParent) : "";
+    }
+
     private void startHotCheck() {
         new Thread(() -> {
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(HOT_MANIFEST).openConnection();
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(8000);
-                c.setRequestProperty("Cache-Control", "no-store");
-                if (c.getResponseCode() != 200) return;
-                String json = readTextStream(c.getInputStream());
-                c.disconnect();
+                String json = fetchManifestJson();
                 if (json == null) return;
                 JSONObject o = new JSONObject(json);
                 String remote = o.optString("sha256");
                 String url = o.optString("url");
-                if (remote.isEmpty() || url.isEmpty()) return;
+                if (remote.isEmpty()) return;
 
-                // 只升不降：清单版本不高于包内 versionName 时直接跳过
+                // 只升不降：同时对比包内 versionName 与当前已加载热更新页的版本，避免把热更新后的页面降级
                 String remoteVersion = o.optString("version");
                 String localVersion = appVersionName(this);
+                String activeVer = activeVersionText();
+                if (!activeVer.isEmpty() && cmpVersion(activeVer, localVersion) > 0) localVersion = activeVer;
                 if (!remoteVersion.isEmpty() && !localVersion.isEmpty()
                         && cmpVersion(remoteVersion, localVersion) <= 0) {
                     deleteTree(pendingDir());
@@ -639,17 +704,15 @@ public class MainActivity extends Activity {
                     return;
                 }
 
-                HttpURLConnection pc = (HttpURLConnection) new URL(url).openConnection();
-                pc.setConnectTimeout(15000);
-                pc.setReadTimeout(30000);
-                if (pc.getResponseCode() != 200) return;
-                byte[] data = readAllBytes(pc.getInputStream());
-                pc.disconnect();
-                if (data == null) return;
-                if (!remote.equals(sha256Bytes(data))) {
-                    Log.w("IrisHot", "下载页面哈希不匹配，丢弃");
-                    return;
+                byte[] data = null;
+                if (!url.isEmpty()) data = fetchVerifiedPage(url, remote);
+                if (data == null) {
+                    for (String fb : HOT_PAGE_FALLBACKS) {
+                        data = fetchVerifiedPage(fb, remote);
+                        if (data != null) { Log.i("IrisHot", "页面来自 " + fb); break; }
+                    }
                 }
+                if (data == null) return;
                 File dir = pendingDir();
                 if (!dir.exists() && !dir.mkdirs()) return;
                 File tmp = new File(dir, "index.html.tmp");
@@ -715,7 +778,9 @@ public class MainActivity extends Activity {
                     ? "utf-8" : null;
             WebResourceResponse r = new WebResourceResponse(mime, charset, in);
             Map<String, String> headers = new HashMap<>();
-            headers.put("Cache-Control", "no-store");
+            /* 页面入口每次取最新；ml/ 等内置模型二进制允许 WebView 磁盘缓存，二次打开不重读 APK */
+            boolean htmlEntry = name.equals("index.html") || name.equals("hot-update.json");
+            headers.put("Cache-Control", htmlEntry ? "no-store" : "public, max-age=86400");
             r.setResponseHeaders(headers);
             r.setStatusCodeAndReasonPhrase(200, "OK");
             return r;

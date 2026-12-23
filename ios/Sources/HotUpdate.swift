@@ -19,32 +19,83 @@ enum HotUpdate {
         URL(string: "https://raw.githubusercontent.com/david1a21/iris-palette/main/web/index.html")!
     ]
 
-    /// 同步拉取（仅在工作线程调用），单个源最多等 12 秒
-    private static func fetchSync(_ url: URL, timeout: TimeInterval = 12) -> Data? {
-        var req = URLRequest(url: url)
+    /// 给请求加时间戳参数，避免 CDN 边缘节点把旧 index.html 缓存几分钟到几天，
+    /// 导致下载回来 sha256 对不上而白白丢掉。raw.githubusercontent 不加以免特殊参数兼容问题。
+    private static func cacheBusted(_ url: URL) -> URL {
+        guard let host = url.host, !host.contains("raw.githubusercontent.com"),
+              var comp = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        var items = comp.queryItems ?? []
+        items.append(URLQueryItem(name: "_t", value: String(Int(Date().timeIntervalSince1970))))
+        comp.queryItems = items
+        return comp.url ?? url
+    }
+
+    private static func fetchAsync(_ url: URL, timeout: TimeInterval = 12,
+                                   completion: @escaping (Data?) -> Void) {
+        var req = URLRequest(url: cacheBusted(url))
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.timeoutInterval = timeout
+        req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = timeout
+        cfg.timeoutIntervalForResource = timeout + 4
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: cfg)
+        let task = session.dataTask(with: req) { data, resp, _ in
+            let ok: Bool
+            if let http = resp as? HTTPURLResponse { ok = (http.statusCode == 200) } else { ok = false }
+            completion(ok ? data : nil)
+            session.finishTasksAndInvalidate()
+        }
+        task.resume()
+    }
+
+    /// 兼容原有的后台同步调用（内部并发拉取 + 超时保护，不再串行傻等）
+    private static func fetchSync(_ url: URL, timeout: TimeInterval = 12) -> Data? {
         let sem = DispatchSemaphore(value: 0)
-        var out: Data?
-        URLSession.shared.dataTask(with: req) { data, resp, _ in
-            if let http = resp as? HTTPURLResponse, http.statusCode != 200 { out = nil }
-            else { out = data }
+        var out: Data? = nil
+        let lock = NSLock()
+        fetchAsync(url, timeout: timeout) { d in
+            lock.lock(); if out == nil { out = d }; lock.unlock()
             sem.signal()
-        }.resume()
-        _ = sem.wait(timeout: .now() + timeout + 2)
+        }
+        _ = sem.wait(timeout: .now() + timeout + 5)
         return out
     }
 
+    /// 国内网络优化：Pages 与 jsDelivr 多源并发竞速，谁先返回合法清单用谁，
+    /// 不再串行 4 个源各等 12 秒（极端情况白等 48 秒）。整体最多等约 8.5 秒。
     private static func fetchManifest() -> [String: Any]? {
+        let lock = NSLock()
+        var found: [String: Any]? = nil
+        var foundHost = ""
         for u in manifestURLs {
-            if let data = fetchSync(u),
-               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               dict["sha256"] is String {
-                NSLog("[hot-update] 清单来自 %@", u.host ?? "")
-                return dict
+            fetchAsync(u, timeout: 8) { data in
+                guard let data = data,
+                      let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      dict["sha256"] is String else { return }
+                lock.lock()
+                if found == nil { found = dict; foundHost = u.host ?? "" }
+                lock.unlock()
             }
         }
+        let deadline = Date().addingTimeInterval(8.5)
+        while Date() < deadline {
+            lock.lock()
+            let got = found
+            let host = foundHost
+            lock.unlock()
+            if let got = got {
+                NSLog("[hot-update] 清单来自 %@", host)
+                return got
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
         return nil
+    }
+
+    private static func maxVersion(_ a: String, _ b: String) -> String {
+        return cmpVersion(a, b) >= 0 ? a : b
     }
 
     private static var rootDir: URL? {
@@ -180,11 +231,16 @@ enum HotUpdate {
     static func checkInBackground(completion: ((String) -> Void)? = nil) {
         DispatchQueue.global(qos: .utility).async {
             guard let dict = fetchManifest(),
-                  let expected = dict["sha256"] as? String else { return }
+                  let expected = dict["sha256"] as? String else {
+                DispatchQueue.main.async { completion?("__error__") }
+                return
+            }
             let version = dict["version"] as? String ?? ""
 
-            // 只升不降：远端清单不高于包内版本时，清掉 pending 直接返回
-            let localVersion = bundleShortVersion
+            // 只升不降：同时对比包内版本与当前已加载的热更新页版本，
+            // 避免装了热更新 2.2.25 后又被 2.2.23 的远端清单「降级」。
+            let activeVersion = pageForLaunch().map { version(of: $0) } ?? ""
+            let localVersion = maxVersion(bundleShortVersion, activeVersion)
             if !version.isEmpty, !localVersion.isEmpty, cmpVersion(version, localVersion) <= 0 {
                 if let pdir = pendingDir { try? FileManager.default.removeItem(at: pdir) }
                 return
@@ -207,8 +263,11 @@ enum HotUpdate {
             if let s = dict["url"] as? String, let u = URL(string: s) { candidates.append(u) }
             candidates.append(contentsOf: fallbackPageURLs)
             var pageData: Data?
+            var isFirst = true
             for u in candidates {
-                if let d = fetchSync(u, timeout: 25), sha256(d) == expected {
+                let t: TimeInterval = isFirst ? 14 : 10
+                isFirst = false
+                if let d = fetchSync(u, timeout: t), sha256(d) == expected {
                     pageData = d
                     NSLog("[hot-update] 页面来自 %@", u.host ?? "")
                     break
