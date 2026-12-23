@@ -239,7 +239,7 @@ enum HotUpdate {
 
             // 只升不降：同时对比包内版本与当前已加载的热更新页版本，
             // 避免装了热更新 2.2.25 后又被 2.2.23 的远端清单「降级」。
-            let activeVersion = pageForLaunch().map { version(of: $0) } ?? ""
+            let activeVersion = pageForLaunch().map { HotUpdate.version(of: $0) } ?? ""
             let localVersion = maxVersion(bundleShortVersion, activeVersion)
             if !version.isEmpty, !localVersion.isEmpty, cmpVersion(version, localVersion) <= 0 {
                 if let pdir = pendingDir { try? FileManager.default.removeItem(at: pdir) }
