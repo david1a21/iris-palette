@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.26">
+<meta name="iris-version" content="2.2.27">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -23053,7 +23053,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.26';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.27';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-26';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -36063,7 +36063,8 @@ const AI_PROVIDERS=[
   {id:'custom',name:'自定义 / 其他兼容服务',base:'',model:'',phBase:'https://your-host/v1',phModel:'模型名',
    tip:'任何兼容 OpenAI Chat Completions 协议的服务都可以，BaseURL 填到 /v1 这一级。'}
 ];
-function aiDefaultCfg(){ return {provider:'deepseek',base:AI_PROVIDERS[0].base,key:'',model:AI_PROVIDERS[0].model}; }
+const AI_STRENGTHS=[{id:'light',name:'轻柔',mul:.7},{id:'std',name:'标准',mul:1.25},{id:'strong',name:'明显',mul:1.75}];
+function aiDefaultCfg(){ return {provider:'deepseek',base:AI_PROVIDERS[0].base,key:'',model:AI_PROVIDERS[0].model,strength:'std'}; }
 function aiLoadCfg(){
   try{
     const c=JSON.parse(localStorage.getItem(AI_CFG_KEY)||'{}');
@@ -36083,18 +36084,27 @@ function aiCurrentValues(){
 }
 function aiBuildSystem(){
   const range=AI_PARAMS.map(p=>`- ${p.key}（${p.label}，范围 ${p.min}~${p.max}）`).join('\n');
+  const sc=aiLoadCfg();
+  const st=AI_STRENGTHS.find(x=>x.id===sc.strength)||AI_STRENGTHS[1];
+  const hint=st.id==='light'
+    ? '用户当前选择「轻柔」力度：只做细微改善，单项增量常见 0.05~0.15。'
+    : st.id==='strong'
+      ? '用户当前选择「明显」力度：要让变化一眼可见，单项增量可用 0.35~0.6，并组合多个相关参数形成明确风格。'
+      : '用户当前选择「标准」力度：变化必须清晰可见，不要过度保守，单项增量常见 0.15~0.35。';
   return '你是 Iris 调色盘内置的 AI 调色助手，通过调整参数帮助用户修图。\n'
     +'可调参数（key 必须原样使用）：\n'+range+'\n'
     +'当前照片参数值：'+JSON.stringify(aiCurrentValues())+'\n'
+    +'尺度说明：所有参数范围如上，0 表示未调整；add 增量小于 0.08 时肉眼几乎看不出变化，除非用户明确要求“非常轻微”，否则不要只给极小值。\n'
+    +hint+'\n'
     +'工作规则：\n'
     +'1. 只输出一个 JSON 对象，不要 markdown 代码块或任何额外文字，格式：\n'
-    +'{"reply":"给用户的简短中文说明，不超过 60 字","ops":[{"key":"exposure","mode":"add","value":0.1}]}\n'
-    +'2. mode 为 add 时 value 是相对当前值的增量（建议单次绝对值不超过 0.22，最大 0.3）；mode 为 set 时是直接目标值。\n'
-    +'3. 一次通常只调 1~5 个最相关参数，避免过度处理；用户说“再/继续/稍微”时按增量微调。\n'
+    +'{"reply":"用不超过 90 字说明你主要改了什么、画面会有什么变化","ops":[{"key":"exposure","mode":"add","value":0.22}]}\n'
+    +'2. mode 为 add 时 value 是相对当前值的增量；mode 为 set 时是直接目标值。\n'
+    +'3. “通透/氛围感/胶片感/高级感”等整体需求通常要组合 3~6 个参数（例如曝光、对比度、高光、阴影、清晰度、饱和或色温一起配合），不要只调一项；用户说“再/继续”时在当前基础上增量微调，说“一点/稍微”时取对应力度下的偏小值。\n'
     +'4. 无法用这些参数完成的需求（如消除路人、扩图、换背景、美颜、生成图片），ops 返回空数组，'
     +'并在 reply 里诚实说明该功能在 App 的哪个工具里，不要假装已经处理。\n'
-    +'5. 不要输出参数表以外的 key，不要输出滤镜名或图层操作。\n'+
-    'Always respond with a single valid json object.';
+    +'5. 不要输出参数表以外的 key，不要输出滤镜名或图层操作。\n'
+    +'Always respond with a single valid json object.';
 }
 async function aiChatRequest(cfg,messages,noJson){
   const base=(cfg.base||'').replace(/\/+$/,'');
@@ -36157,7 +36167,7 @@ function aiParseReply(text){
     if(!isFinite(v)) continue;
     const mode=op.mode==='set'?'set':'add';
     ops.push({key:p.key,label:p.label,min:p.min,max:p.max,mode,
-      value:mode==='add'?clamp(v,-0.3,0.3):clamp(v,p.min,p.max)});
+      value:mode==='add'?clamp(v,-0.6,0.6):clamp(v,p.min,p.max)});
   }
   return {reply:typeof json.reply==='string'?json.reply.slice(0,400):'',ops};
 }
@@ -36171,7 +36181,7 @@ function aiApplyOps(ops){
       target=clamp(target,op.min,op.max);
       target=Math.round(target*1000)/1000;
       state.base[op.key]=target;
-      changes.push({key:op.key,label:op.label,from:Math.round(before*100)/100,to:Math.round(target*100)/100});
+      changes.push({key:op.key,label:op.label,from:Math.round(before*100)/100,to:Math.round(target*100)/100,fromRaw:before,toRaw:target});
     });
     try{ if(typeof tool!=='undefined'&&tool==='adjust'&&typeof buildPanel==='function') buildPanel(true); }catch(e){}
   });
@@ -36218,6 +36228,14 @@ function aiInjectStyle(){
 .ai-typing i{width:6px;height:6px;border-radius:50%;background:var(--sub,#8e9bb0);animation:aiPulse 1.1s infinite ease-in-out;}
 .ai-typing i:nth-child(2){animation-delay:.18s;}.ai-typing i:nth-child(3){animation-delay:.36s;}
 @keyframes aiPulse{0%,100%{opacity:.3;transform:translateY(0);}50%{opacity:1;transform:translateY(-2px);}}
+.ai-tools{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:8px 14px 0;}
+.ai-tlabel{font-size:11px;color:var(--sub,#8e9bb0);}
+.ai-seg{display:flex;gap:2px;padding:2px;border-radius:999px;background:var(--w05,rgba(255,255,255,.05));border:1px solid var(--line,rgba(255,255,255,.08));}
+.ai-seg button{font-size:11.5px;padding:4px 13px;border-radius:999px;border:0;background:transparent;color:var(--sub,#8e9bb0);cursor:pointer;line-height:1.4;}
+.ai-seg button.on{background:var(--accent,#7ba7ff);color:var(--on-accent,#0a1120);font-weight:650;}
+.ai-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px;}
+.ai-actions .ai-undo{margin-top:0;}
+.ai-cmp.holding{background:rgba(var(--accent-rgb,123,167,255),.2);border-color:rgba(var(--accent-rgb,123,167,255),.65);color:var(--accent,#7ba7ff);}
 .ai-sugg{flex:0 0 auto;display:flex;gap:7px;overflow-x:auto;padding:8px 14px 2px;scrollbar-width:none;}
 .ai-sugg::-webkit-scrollbar{display:none;}
 .ai-sugg button{flex:0 0 auto;font-size:12px;padding:6px 12px;border-radius:999px;cursor:pointer;
@@ -36271,11 +36289,17 @@ function openAIChat(){
   const body=aiEl('div','ai-body');
   const sugg=aiEl('div','ai-sugg');
   AI_SUGGESTS.forEach(t=>{ const b=aiEl('button',null,t); b.onclick=()=>{ aiSend(sheet,t); }; sugg.append(b); });
+  const tools=aiEl('div','ai-tools');
+  tools.append(aiEl('span','ai-tlabel','调整力度'));
+  const seg=aiEl('div','ai-seg');
+  AI_STRENGTHS.forEach(st=>{ const b=aiEl('button',null,st.name); b.dataset.s=st.id;
+    b.onclick=()=>aiSetStrength(st.id); seg.append(b); });
+  tools.append(seg);
   const inWrap=aiEl('div','ai-in');
   const input=aiEl('textarea'); input.rows=1; input.placeholder='描述想要的影调，例如：再通透一点、偏暖…';
   const send=aiEl('button','ai-send','发送');
   inWrap.append(input,send);
-  sheet.append(hd,body,sugg,inWrap);
+  sheet.append(hd,body,tools,sugg,inWrap);
   mask.append(sheet);
   document.body.appendChild(mask);
   requestAnimationFrame(()=>mask.classList.add('show'));
@@ -36286,9 +36310,18 @@ function openAIChat(){
   input.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); aiSend(sheet); } });
   send.onclick=()=>aiSend(sheet);
   gear.onclick=()=>aiRenderSettings(sheet,()=>aiRenderChat(sheet));
-  AI_UI={mask,sheet,body,input,send,cfg,messages:[],busy:false};
+  AI_UI={mask,sheet,body,input,send,tools,cfg,messages:[],busy:false};
+  aiRefreshSeg();
   if(!cfg.key||!cfg.base||!cfg.model){ aiRenderSettings(sheet,()=>aiRenderChat(sheet)); }
   else aiRenderChat(sheet);
+}
+function aiStrengthMul(){ const c=aiLoadCfg(); return (AI_STRENGTHS.find(x=>x.id===c.strength)||AI_STRENGTHS[1]).mul; }
+function aiRefreshSeg(){ const u=AI_UI; if(!u||!u.tools)return; const id=(u.cfg&&u.cfg.strength)||'std';
+  u.tools.querySelectorAll('.ai-seg button').forEach(b=>b.classList.toggle('on',b.dataset.s===id)); }
+function aiSetStrength(id){
+  const c=Object.assign({},aiLoadCfg(),{strength:id});
+  aiSaveCfg(c);
+  if(AI_UI){ AI_UI.cfg=c; aiRefreshSeg(); }
 }
 function aiScrollBottom(){ const u=AI_UI; if(!u)return; u.body.scrollTop=u.body.scrollHeight; }
 function aiRenderChat(sheet){
@@ -36298,7 +36331,7 @@ function aiRenderChat(sheet){
     const empty=aiEl('div','ai-empty');
     empty.innerHTML='';
     const b=aiEl('b',null,'用一句话描述你想要的感觉');
-    empty.append(b,aiEl('div',null,'例如「压暗高光、提亮阴影，让画面更柔和」\n我会直接调整参数，不满意可点撤销或继续追问。'));
+    empty.append(b,aiEl('div',null,'例如「压暗高光、提亮阴影，让画面更柔和」\n我会直接调整参数，不满意可按住「对比」看原图、点撤销，或继续追问。变化不够明显时，把下方力度调到「明显」。'));
     u.body.append(empty);
   }
   u.messages.forEach((m,idx)=>{
@@ -36315,10 +36348,30 @@ function aiRenderChat(sheet){
       const chips=aiEl('div','ai-chips');
       m.changes.forEach(c=>chips.append(aiEl('span','ai-chip',`${c.label} ${c.from}→${c.to}`)));
       wrap.append(chips);
+      const acts=aiEl('div','ai-actions');
+      const cmp=aiEl('button','ai-undo ai-cmp','按住看原图');
+      let pressing=false;
+      const renderNow=()=>{ try{ requestRender(); }catch(e){} };
+      const showBefore=e=>{
+        if(m.undone||pressing)return; pressing=true;
+        try{ cmp.setPointerCapture(e.pointerId); }catch(_){}
+        m.changes.forEach(c=>{ state.base[c.key]=c.fromRaw; });
+        cmp.textContent='松开返回效果'; cmp.classList.add('holding'); renderNow();
+      };
+      const showAfter=()=>{
+        if(!pressing)return; pressing=false;
+        m.changes.forEach(c=>{ state.base[c.key]=c.toRaw; });
+        cmp.textContent='按住看原图'; cmp.classList.remove('holding'); renderNow();
+      };
+      cmp.addEventListener('pointerdown',showBefore);
+      cmp.addEventListener('pointerup',showAfter);
+      cmp.addEventListener('pointercancel',showAfter);
+      cmp.addEventListener('lostpointercapture',showAfter);
       const undo=aiEl('button','ai-undo',m.undone?'已撤销':'撤销本次调整');
-      undo.disabled=!!m.undone;
-      undo.onclick=()=>{ try{ undoFn(); m.undone=true; undo.disabled=true; undo.textContent='已撤销'; toast('已撤销 AI 本次调整'); }catch(e){} };
-      wrap.append(undo);
+      undo.disabled=!!m.undone; cmp.disabled=!!m.undone;
+      undo.onclick=()=>{ try{ undoFn(); m.undone=true; undo.disabled=true; undo.textContent='已撤销'; cmp.disabled=true; showAfter(); toast('已撤销 AI 本次调整'); }catch(e){} };
+      acts.append(cmp,undo);
+      wrap.append(acts);
     }
     u.body.append(wrap);
   });
@@ -36353,7 +36406,10 @@ async function aiSend(sheet,presetText){
     const parsed=aiParseReply(raw);
     let changes=[];
     if(parsed.ops.length){
+      const mul=aiStrengthMul();
+      parsed.ops.forEach(op=>{ if(op.mode==='add') op.value=clamp(op.value*mul,-0.6,0.6); });
       try{ changes=aiApplyOps(parsed.ops); }catch(e){ /* 应用失败不应吞掉回复 */ }
+      if(changes.length){ const n=changes.length; setTimeout(()=>toast('AI 已调整 '+n+' 项参数，可按住「对比」查看前后'),80); }
     }
     u.messages.push({role:'assistant',reply:parsed.reply,changes,ops:parsed.ops,undone:false});
   }catch(e){
@@ -36372,7 +36428,7 @@ function aiRetry(sheet,idx){
 function aiRenderSettings(sheet,onBack){
   const u=AI_UI; if(!u)return;
   const cfg=aiLoadCfg();
-  sheet.querySelectorAll('.ai-body,.ai-sugg,.ai-in').forEach(n=>n.style.display='none');
+  sheet.querySelectorAll('.ai-body,.ai-tools,.ai-sugg,.ai-in').forEach(n=>n.style.display='none');
   let cfgView=sheet.querySelector('.ai-cfg');
   if(cfgView)cfgView.remove();
   cfgView=aiEl('div','ai-cfg');
@@ -36410,8 +36466,8 @@ function aiRenderSettings(sheet,onBack){
   base.addEventListener('input',()=>{base.dataset.touched='1';});
   model.addEventListener('input',()=>{model.dataset.touched='1';});
   syncTip();
-  const collect=()=>({provider:prov.value,base:base.value.trim().replace(/\/+$/,''),key:key.value.trim(),model:model.value.trim()});
-  back.onclick=()=>{ cfgView.remove(); sheet.querySelectorAll('.ai-body,.ai-sugg,.ai-in').forEach(n=>n.style.display=''); onBack&&onBack(); };
+  const collect=()=>Object.assign({},aiLoadCfg(),{provider:prov.value,base:base.value.trim().replace(/\/+$/,''),key:key.value.trim(),model:model.value.trim()});
+  back.onclick=()=>{ cfgView.remove(); sheet.querySelectorAll('.ai-body,.ai-tools,.ai-sugg,.ai-in').forEach(n=>n.style.display=''); onBack&&onBack(); };
   save.onclick=async()=>{
     const c=collect(); aiSaveCfg(c); u.cfg=c;
     test.className='ai-cfg-test'; test.textContent='已保存，正在测试连接…';
