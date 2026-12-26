@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.25">
+<meta name="iris-version" content="2.2.26">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -23053,7 +23053,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.25';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.2.26';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-26';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -36093,16 +36093,18 @@ function aiBuildSystem(){
     +'3. 一次通常只调 1~5 个最相关参数，避免过度处理；用户说“再/继续/稍微”时按增量微调。\n'
     +'4. 无法用这些参数完成的需求（如消除路人、扩图、换背景、美颜、生成图片），ops 返回空数组，'
     +'并在 reply 里诚实说明该功能在 App 的哪个工具里，不要假装已经处理。\n'
-    +'5. 不要输出参数表以外的 key，不要输出滤镜名或图层操作。';
+    +'5. 不要输出参数表以外的 key，不要输出滤镜名或图层操作。\n'+
+    'Always respond with a single valid json object.';
 }
-async function aiChatRequest(cfg,messages){
+async function aiChatRequest(cfg,messages,noJson){
   const base=(cfg.base||'').replace(/\/+$/,'');
   if(!base) throw new Error('请先填写接口地址（BaseURL）');
   if(!cfg.model) throw new Error('请先填写模型名 / 接入点 ID');
-  const url=base+'/chat/completions';
+  const url=/\/chat\/completions$/i.test(base)?base:base+'/chat/completions';
   const body={model:cfg.model,messages,temperature:.4};
   const doFetch=async(useJsonMode)=>{
     if(useJsonMode) body.response_format={type:'json_object'};
+    else delete body.response_format;
     const ctrl=new AbortController();
     const tm=setTimeout(()=>ctrl.abort(),45000);
     let res;
@@ -36128,11 +36130,12 @@ async function aiChatRequest(cfg,messages){
     if(!content||typeof content!=='string') throw new Error('模型返回内容为空');
     return content;
   };
+  const firstJson=!noJson;
   try{
-    return await doFetch(true);
+    return await doFetch(firstJson);
   }catch(e){
-    // 部分兼容端点不支持 response_format，去掉该参数重试一次；业务错误（401 等）不重试
-    if(/response_format|json_object|400/.test(String(e.message))) return await doFetch(false);
+    // 端点不支持 response_format 或 prompt 缺少 json 字样时，去掉参数重试一次（doFetch 内会真正 delete）
+    if(firstJson&&/response_format|json_object|400/.test(String(e.message))) return await doFetch(false);
     throw e;
   }
 }
@@ -36413,7 +36416,7 @@ function aiRenderSettings(sheet,onBack){
     const c=collect(); aiSaveCfg(c); u.cfg=c;
     test.className='ai-cfg-test'; test.textContent='已保存，正在测试连接…';
     try{
-      const content=await aiChatRequest(c,[{role:'user',content:'ping'}]);
+      const content=await aiChatRequest(c,[{role:'user',content:'请只回复两个字：正常'}],true);
       test.className='ai-cfg-test ok'; test.textContent='连接正常 ✓（'+(content?content.slice(0,24):'')+'）';
     }catch(e){
       test.className='ai-cfg-test fail'; test.textContent='连接失败：'+(e.message||e);
