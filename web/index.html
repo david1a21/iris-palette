@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.2.27">
+<meta name="iris-version" content="2.3.0">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -23053,8 +23053,8 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.2.27';             /* 页面版本：走 HTML 热更新，持续递增 */
-const IRIS_BUILD='2026-12-26';
+const IRIS_VERSION='2.3.0';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_BUILD='2026-12-30';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
 const IRIS_SOURCE_TAG='v1.0.1.8';        /* 最后一个 Release tag，此后不再发 tag */
@@ -37425,6 +37425,196 @@ try{ IrisAutosave.boot(); }catch(e){ console.warn('[IrisAutosave] 启动失败',
     if(e.target.closest&&e.target.closest('.fmore')) return;
     document.querySelectorAll('#panel .fmore[open]').forEach(d=>{ d.open=false; });
   },true);
+})();
+</script>
+
+<script>
+/* ============================================================
+   v2.3.0 · iOS 原生玻璃顶栏协调器
+   只有 2.3.0+ 原生壳（ShellViewController）应答 nativeBarHello 后才工作。
+   - 保留原 .topbar 的布局盒与全部 DOM：文档流高度、#tbMenu / 导出菜单定位、
+     既有事件一律不变；仅把可见的 Web 按钮与标题透明化，由原生 UIGlassEffect 栏覆盖。
+   - 形态不支持（宽屏 / nova / focus / 浮动栏 / 相机）或顶栏被二级页、全屏遮罩、
+     启动页盖住时，上报 enabled:false，原生栏隐藏并恢复 Web 顶栏，不丢任何功能。
+   ============================================================ */
+(function(){
+  if (window.__irisNativeBarWeb) return;
+  window.__irisNativeBarWeb = true;
+
+  var html = document.documentElement;
+  var last = { en:null, h:-1, x:-1, y:-1, w:-1, r:-1, sub:null };
+  var raf = 0;
+  var ready = false;
+
+  function bridge(){
+    return (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iris) || null;
+  }
+  function post(o){
+    var b = bridge();
+    if (b){ try { b.postMessage(o); } catch(e){} }
+  }
+
+  function injectCSS(){
+    if (document.getElementById('iris-native-bar-style')) return;
+    var s = document.createElement('style');
+    s.id = 'iris-native-bar-style';
+    s.textContent = [
+      'html[data-native-bar="on"] .topbar{background:transparent !important;',
+      '  border-bottom-color:transparent !important;box-shadow:none !important;}',
+      'html[data-native-bar="on"] .topbar .tb-glass,',
+      'html[data-native-bar="on"] .topbar .tb-side,',
+      'html[data-native-bar="on"] .topbar .tb-title{',
+      '  opacity:0 !important;pointer-events:none !important;}',
+      'html[data-native-bar="on"] .topbar::before,',
+      'html[data-native-bar="on"] .topbar::after{opacity:0 !important;}'
+    ].join('\n');
+    (document.head || html).appendChild(s);
+  }
+
+  /* 第一版覆盖手机竖屏宽度下的经典形态（含默认的 float 浮动胶囊）；
+     nova / focus 有各自的胶囊与极简栏结构，宽屏是桌面分栏，先交回 Web。 */
+  function supportedForm(){
+    if (!window.matchMedia || !window.matchMedia('(max-width:899px)').matches) return false;
+    var ui = html.getAttribute('data-ui');
+    if (ui === 'nova' || ui === 'focus') return false;
+    if (html.getAttribute('data-cam') === 'on') return false;
+    return true;
+  }
+
+  /* 顶栏是否真的露在最上层：二级页 / 全屏菜单 / 启动页盖住时，
+     栏内探测点会命中遮罩元素而不是 .topbar。比枚举所有弹层类名更不容易漏。 */
+  function coveredByOverlay(bar){
+    var r = bar.getBoundingClientRect();
+    if (r.width < 80 || r.height < 20) return true;
+    var cs = window.getComputedStyle(bar);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return true;
+    if (parseFloat(cs.opacity || '1') < 0.1) return true;
+
+    var x = r.left + Math.min(24, r.width / 2);
+    var y = r.top + Math.min(r.height / 2, 22);
+    var el = document.elementFromPoint(x, y);
+    if (!el) return true;
+    if (el === bar || bar.contains(el)) return false;
+    if (el.closest && (el.closest('#tbMenu') || el.closest('.export-menu'))) return false;
+    return true;
+  }
+
+  function currentSub(){
+    var sub = document.getElementById('tbSub');
+    var t = sub ? (sub.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    return t.slice(0, 40);
+  }
+
+  function compute(force){
+    raf = 0;
+    if (!ready) return;
+
+    var bar = document.querySelector('.topbar');
+    var en = false, h = 0, x = 0, y = 0, w = 0, radius = 0, sub = '';
+
+    if (bar && supportedForm() && !coveredByOverlay(bar)){
+      var r = bar.getBoundingClientRect();
+      var bcs = window.getComputedStyle(bar);
+      en = true;
+      h = r.height; x = r.left; y = r.top; w = r.width;
+      radius = parseFloat(bcs.borderTopLeftRadius) || 0;
+      sub = currentSub();
+    }
+
+    if (en) html.setAttribute('data-native-bar', 'on');
+    else html.removeAttribute('data-native-bar');
+
+    h = Math.round(h * 10) / 10;
+    x = Math.round(x);
+    y = Math.round(y);
+    w = Math.round(w);
+    radius = Math.round(radius * 10) / 10;
+
+    if (!force && en === last.en && h === last.h && x === last.x && y === last.y &&
+        w === last.w && radius === last.r && sub === last.sub) return;
+
+    last = { en:en, h:h, x:x, y:y, w:w, r:radius, sub:sub };
+    post({
+      op: 'nativeBarLayout',
+      enabled: en, h: h, x: x, y: y, w: w, radius: radius,
+      vw: window.innerWidth, vh: window.innerHeight,
+      sub: sub
+    });
+  }
+
+  function schedule(){
+    if (!ready) return;
+    if (!raf) raf = window.requestAnimationFrame(function(){ compute(false); });
+  }
+
+  /* 原生 → Web：普通按钮直接回放原 DOM click，事件 / 菜单 / 导出逻辑全部复用。 */
+  window.__irisNativeTap = function(id){
+    try {
+      var el = document.getElementById(id);
+      if (el){ el.click(); return true; }
+    } catch(e){}
+    return false;
+  };
+
+  /* 原生壳应答：可以开始上报布局了。 */
+  window.__irisNativeBarReady = function(){
+    ready = true;
+    injectCSS();
+    compute(true);
+  };
+
+  function start(){
+    injectCSS();
+    post({ op: 'nativeBarHello' });
+
+    var bar = document.querySelector('.topbar');
+    if (window.ResizeObserver && bar){
+      try { new ResizeObserver(schedule).observe(bar); } catch(e){}
+    }
+    window.addEventListener('resize', schedule, true);
+    window.addEventListener('orientationchange', function(){
+      setTimeout(function(){ compute(true); }, 280);
+    });
+    if (window.visualViewport){
+      window.visualViewport.addEventListener('resize', schedule);
+    }
+
+    if (window.MutationObserver){
+      try {
+        new MutationObserver(schedule).observe(html, {
+          attributes: true,
+          attributeFilter: ['data-ui','data-bar','data-cam','data-toolpos','data-theme','class','style']
+        });
+        if (document.body){
+          new MutationObserver(schedule).observe(document.body, {
+            attributes: true, attributeFilter: ['class','style']
+          });
+        }
+        var sp = document.getElementById('subPage');
+        if (sp){
+          new MutationObserver(schedule).observe(sp, {
+            attributes: true, attributeFilter: ['class','style','aria-hidden']
+          });
+        }
+      } catch(e){}
+    }
+
+    /* 点击后菜单 / 面板 / 遮罩会开合，延后两拍重新判定；低频轮询兜底副标题与异步层。 */
+    document.addEventListener('click', function(){
+      setTimeout(schedule, 0);
+      setTimeout(schedule, 200);
+    }, true);
+    window.setInterval(schedule, 500);
+    [200, 600, 1400, 2600].forEach(function(t){
+      setTimeout(function(){ compute(true); }, t);
+    });
+  }
+
+  if (document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
 })();
 </script>
 </body>

@@ -11,12 +11,18 @@ on:
 
 jobs:
   ipa:
-    runs-on: macos-15
+    # UIGlassEffect / iOS 26 SDK 需要 Xcode 26；intel runner 排队比 ARM 短（实测）
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 
-      - name: 环境检查
+      - name: 选择 Xcode 26
         run: |
+          XCODE26="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -n "$XCODE26" ]; then
+            echo "选择 $XCODE26"
+            sudo xcode-select -s "$XCODE26/Contents/Developer"
+          fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 

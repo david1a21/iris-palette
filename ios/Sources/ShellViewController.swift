@@ -17,6 +17,11 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
     private let pageServer = LocalPageServer()   /* 页面走 http://127.0.0.1，相机才被认作安全上下文 */
     private var loadedPageSHA: String?          /* 当前正在显示的页面哈希，用于判断热更新是否真的换了内容 */
     private var lastHotCheckNetworkError = false
+    private var glassBar: NativeGlassBar?
+    private var glassTop: NSLayoutConstraint?
+    private var glassLeading: NSLayoutConstraint?
+    private var glassTrailing: NSLayoutConstraint?
+    private var glassHeight: NSLayoutConstraint?
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
     override var prefersHomeIndicatorAutoHidden: Bool { false }
@@ -68,6 +73,7 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
             web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         installEdgeSwipe()
+        setupGlassBar()
         liveBridge = LivePhotoBridge()
         liveExporter.webView = web
         liveExporter.onAlert = { [weak self] title, body in self?.alert(title, body) }
@@ -107,14 +113,15 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
         g.maximumNumberOfTouches = 1
         g.delaysTouchesBegan = false
         g.cancelsTouchesInView = false
-        web.addGestureRecognizer(g)
+        // 挂到根视图而不是 web：原生玻璃栏盖在 web 之上，左缘返回在栏区域也要能识别。
+        view.addGestureRecognizer(g)
         edgePan = g
     }
 
     @objc private func handleEdgePan(_ g: UIScreenEdgePanGestureRecognizer) {
         guard g.state == .ended else { return }
-        let moved = g.translation(in: web)
-        let speed = g.velocity(in: web)
+        let moved = g.translation(in: view)
+        let speed = g.velocity(in: view)
         // 往右划一段、并且确实是往右甩，才认作返回，避免误触
         guard moved.x > 55, moved.y < 120, speed.x > 220 else { return }
         popOneLevel()
@@ -275,9 +282,103 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
                     NSLog("[iris] person mask failed: %@", note)
                 }
             }
+        case "nativeBarHello":
+            web.evaluateJavaScript("window.__irisNativeBarReady && window.__irisNativeBarReady();",
+                                   completionHandler: nil)
+        case "nativeBarLayout":
+            handleNativeBarLayout(body)
         default:
             break
         }
+    }
+
+    // MARK: - 原生玻璃顶栏
+
+    private func setupGlassBar() {
+        let bar = NativeGlassBar()
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.isHidden = true
+        bar.alpha = 0
+        bar.onWebAction = { [weak self] domId in
+            self?.tapWebControl(domId)
+        }
+        bar.onPickPhotos = { [weak self] in
+            guard let self = self else { return }
+            self.liveBridge?.present(from: self, webView: self.web)
+        }
+        bar.clipsToBounds = true
+        view.addSubview(bar)
+
+        // 位置/边距/高度全部跟随 Web 上报的真实顶栏矩形（默认是带 8px 边距的浮动胶囊）。
+        let top = bar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
+        let leading = bar.leadingAnchor.constraint(equalTo: view.leadingAnchor)
+        let trailing = bar.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        let height = bar.heightAnchor.constraint(equalToConstant: 52)
+        NSLayoutConstraint.activate([top, leading, trailing, height])
+        glassBar = bar
+        glassTop = top
+        glassLeading = leading
+        glassTrailing = trailing
+        glassHeight = height
+    }
+
+    private func tapWebControl(_ domId: String) {
+        // 只回放顶栏固定按钮；id 来自原生侧常量，不拼接页面传入的任意字符串。
+        let allowed: Set<String> = ["btnMenu", "btnSimpleAll", "btnSave"]
+        guard allowed.contains(domId) else { return }
+        web.evaluateJavaScript(
+            "window.__irisNativeTap && window.__irisNativeTap('\(domId)');",
+            completionHandler: nil)
+    }
+
+    private func handleNativeBarLayout(_ body: [String: Any]) {
+        let enabled = (body["enabled"] as? Bool) ?? false
+        let reportedH = (body["h"] as? NSNumber)?.doubleValue ?? 52
+        let reportedX = (body["x"] as? NSNumber)?.doubleValue ?? 0
+        let reportedY = (body["y"] as? NSNumber)?.doubleValue ?? 0
+        let reportedW = (body["w"] as? NSNumber)?.doubleValue ?? 0
+        let reportedRadius = (body["radius"] as? NSNumber)?.doubleValue ?? 0
+        let vw = (body["vw"] as? NSNumber)?.doubleValue ?? 0
+        // WKWebView 宽度与 CSS 视口理论上 1:1；保留比例换算以兼容缩放/横屏。
+        let scale = vw > 0 ? max(web.bounds.width / CGFloat(vw), 0.01) : 1
+        let height = max(44, CGFloat(reportedH) * scale)
+        let x = CGFloat(reportedX) * scale
+        let y = CGFloat(reportedY) * scale
+        let w = CGFloat(reportedW) * scale
+        let rightInset = max(0, web.bounds.width - x - w)
+        let corner = CGFloat(reportedRadius) * scale
+        let subtitle = body["sub"] as? String
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let bar = self.glassBar else { return }
+            self.glassTop?.constant = y
+            self.glassLeading?.constant = x
+            self.glassTrailing?.constant = -rightInset
+            self.glassHeight?.constant = height
+            bar.layer.cornerRadius = corner
+            bar.layer.cornerCurve = .continuous
+            bar.update(subtitle: subtitle)
+            if enabled {
+                bar.isHidden = false
+                UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
+                    bar.alpha = 1
+                    self.view.layoutIfNeeded()
+                }
+            } else {
+                UIView.animate(withDuration: 0.18, animations: {
+                    bar.alpha = 0
+                }, completion: { _ in
+                    if self.glassBar?.alpha == 0 { bar.isHidden = true }
+                })
+            }
+        }
+    }
+
+    /// 每次整页加载（含热更切换）后重新声明原生能力并请求一次布局。
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        webView.evaluateJavaScript(
+            "window.__irisNativeBarV=1;window.__irisNativeBarReady&&window.__irisNativeBarReady();",
+            completionHandler: nil)
     }
 
     private func finish() {
