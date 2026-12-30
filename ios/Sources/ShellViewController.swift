@@ -23,6 +23,12 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
     private var glassTrailing: NSLayoutConstraint?
     private var glassHeight: NSLayoutConstraint?
 
+    private var tabBar: NativeTabBar?
+    private var tabTop: NSLayoutConstraint?
+    private var tabLeading: NSLayoutConstraint?
+    private var tabTrailing: NSLayoutConstraint?
+    private var tabHeight: NSLayoutConstraint?
+
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
     override var prefersHomeIndicatorAutoHidden: Bool { false }
 
@@ -74,6 +80,7 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
         ])
         installEdgeSwipe()
         setupGlassBar()
+        setupTabBar()
         liveBridge = LivePhotoBridge()
         liveExporter.webView = web
         liveExporter.onAlert = { [weak self] title, body in self?.alert(title, body) }
@@ -283,10 +290,14 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
                 }
             }
         case "nativeBarHello":
-            web.evaluateJavaScript("window.__irisNativeBarReady && window.__irisNativeBarReady();",
-                                   completionHandler: nil)
+            web.evaluateJavaScript(
+                "window.__irisNativeBarV=2;window.__irisNativeTabV=1;" +
+                "window.__irisNativeBarReady && window.__irisNativeBarReady();",
+                completionHandler: nil)
         case "nativeBarLayout":
             handleNativeBarLayout(body)
+        case "nativeTabLayout":
+            handleNativeTabLayout(body)
         default:
             break
         }
@@ -442,10 +453,100 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
         }
     }
 
+    // MARK: - 原生玻璃底部工具条
+
+    private func setupTabBar() {
+        let bar = NativeTabBar()
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.isHidden = true
+        bar.alpha = 0
+        bar.clipsToBounds = true
+        bar.onTap = { [weak self] toolId in
+            self?.runTabTap(toolId)
+        }
+        view.addSubview(bar)
+
+        // 位置 / 边距 / 高度全部跟随 Web 上报的 #tools 真实矩形。
+        let top = bar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
+        let leading = bar.leadingAnchor.constraint(equalTo: view.leadingAnchor)
+        let trailing = bar.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        let height = bar.heightAnchor.constraint(equalToConstant: 64)
+        NSLayoutConstraint.activate([top, leading, trailing, height])
+        tabBar = bar
+        tabTop = top
+        tabLeading = leading
+        tabTrailing = trailing
+        tabHeight = height
+    }
+
+    private func handleNativeTabLayout(_ body: [String: Any]) {
+        let enabled = (body["enabled"] as? Bool) ?? false
+        let reportedH = (body["h"] as? NSNumber)?.doubleValue ?? 64
+        let reportedX = (body["x"] as? NSNumber)?.doubleValue ?? 0
+        let reportedY = (body["y"] as? NSNumber)?.doubleValue ?? 0
+        let reportedW = (body["w"] as? NSNumber)?.doubleValue ?? 0
+        let reportedRadius = (body["radius"] as? NSNumber)?.doubleValue ?? 0
+        let vw = (body["vw"] as? NSNumber)?.doubleValue ?? 0
+        let scale = vw > 0 ? max(web.bounds.width / CGFloat(vw), 0.01) : 1
+
+        let height = max(48, CGFloat(reportedH) * scale)
+        let x = CGFloat(reportedX) * scale
+        let y = CGFloat(reportedY) * scale
+        let w = CGFloat(reportedW) * scale
+        let rightInset = max(0, web.bounds.width - x - w)
+        let corner = CGFloat(reportedRadius) * scale
+
+        let rawItems = body["items"] as? [[String: Any]] ?? []
+        let items: [NativeTabBar.Item] = rawItems.compactMap { raw in
+            guard let id = raw["id"] as? String, !id.isEmpty,
+                  let title = raw["label"] as? String, !title.isEmpty else { return nil }
+            return NativeTabBar.Item(
+                id: id,
+                title: title,
+                icon: raw["icon"] as? String,
+                active: (raw["active"] as? Bool) ?? false)
+        }
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let bar = self.tabBar else { return }
+            self.tabTop?.constant = y
+            self.tabLeading?.constant = x
+            self.tabTrailing?.constant = -rightInset
+            self.tabHeight?.constant = height
+            bar.layer.cornerRadius = corner
+            bar.layer.cornerCurve = .continuous
+            if !items.isEmpty { bar.update(items) }
+
+            let show = enabled && !items.isEmpty
+            if show {
+                bar.isHidden = false
+                UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
+                    bar.alpha = 1
+                    self.view.layoutIfNeeded()
+                }
+            } else {
+                UIView.animate(withDuration: 0.18, animations: {
+                    bar.alpha = 0
+                }, completion: { _ in
+                    if self.tabBar?.alpha == 0 { bar.isHidden = true }
+                })
+            }
+        }
+    }
+
+    private func runTabTap(_ toolId: String) {
+        let range = toolId.range(of: "^[a-z0-9]{1,16}$", options: .regularExpression)
+        guard range != nil else { return }
+        web.evaluateJavaScript(
+            "window.__irisNativeTabTap && window.__irisNativeTabTap('\(toolId)');",
+            completionHandler: nil)
+    }
+
     /// 每次整页加载（含热更切换）后重新声明原生能力并请求一次布局。
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.evaluateJavaScript(
-            "window.__irisNativeBarV=1;window.__irisNativeBarReady&&window.__irisNativeBarReady();",
+            "window.__irisNativeBarV=2;window.__irisNativeTabV=1;" +
+            "window.__irisNativeBarReady&&window.__irisNativeBarReady();",
             completionHandler: nil)
     }
 
