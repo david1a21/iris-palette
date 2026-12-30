@@ -503,7 +503,7 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
             return NativeTabBar.Item(
                 id: id,
                 title: title,
-                icon: raw["icon"] as? String,
+                icon: (raw["icon"] as? String) ?? "",
                 active: (raw["active"] as? Bool) ?? false)
         }
 
