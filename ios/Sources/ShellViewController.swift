@@ -306,6 +306,16 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
             guard let self = self else { return }
             self.liveBridge?.present(from: self, webView: self.web)
         }
+        bar.onMenuAction = { [weak self] token in
+            self?.runNativeMenuAction(token)
+        }
+        // tag 1 = 功能菜单，tag 4 = 导出；展开时才向网页取最新状态。
+        bar.installMenu(tag: 1) { [weak self] done in
+            self?.loadNativeMenu(kind: "main", completion: done)
+        }
+        bar.installMenu(tag: 4) { [weak self] done in
+            self?.loadNativeMenu(kind: "export", completion: done)
+        }
         bar.clipsToBounds = true
         view.addSubview(bar)
 
@@ -328,6 +338,64 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
         guard allowed.contains(domId) else { return }
         web.evaluateJavaScript(
             "window.__irisNativeTap && window.__irisNativeTap('\(domId)');",
+            completionHandler: nil)
+    }
+
+    // MARK: - 原生玻璃菜单（功能 / 导出）
+
+    /// 展开系统菜单前向网页索取序列化结果；旧页面没有桥时回退到网页菜单。
+    private func loadNativeMenu(kind: String,
+                                completion: @escaping ([NativeGlassBar.MenuGroup]) -> Void) {
+        let js = "window.__irisNativeMenuBuild ? window.__irisNativeMenuBuild('\(kind)') : ''"
+        web.evaluateJavaScript(js) { [weak self] result, error in
+            guard let self = self else {
+                completion([])
+                return
+            }
+            if let json = result as? String,
+               let data = json.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let groups = Self.parseMenuGroups(obj)
+                if !groups.isEmpty {
+                    completion(groups)
+                    return
+                }
+            }
+            NSLog("[iris] native menu unavailable (%@): %@",
+                  kind, String(describing: error))
+            completion([])
+            // 兜底：回放原顶栏按钮，让网页自己的菜单弹出，功能不丢。
+            self.tapWebControl(kind == "main" ? "btnMenu" : "btnSave")
+        }
+    }
+
+    private static func parseMenuGroups(_ obj: [String: Any]) -> [NativeGlassBar.MenuGroup] {
+        let rawGroups = obj["groups"] as? [[String: Any]] ?? []
+        return rawGroups.map { group in
+            let title = group["title"] as? String
+            let items = (group["items"] as? [[String: Any]] ?? []).compactMap {
+                item -> NativeGlassBar.MenuItem? in
+                guard let title = item["title"] as? String, !title.isEmpty else { return nil }
+                let subtitle = item["sub"] as? String
+                return NativeGlassBar.MenuItem(
+                    token: (item["token"] as? String) ?? "",
+                    title: title,
+                    subtitle: (subtitle?.isEmpty == false) ? subtitle : nil,
+                    icon: item["icon"] as? String,
+                    disabled: (item["disabled"] as? Bool) ?? false,
+                    checked: (item["checked"] as? Bool) ?? false)
+            }
+            return NativeGlassBar.MenuGroup(title: title, items: items)
+        }
+        .filter { !$0.items.isEmpty }
+    }
+
+    /// token 由网页生成（m1、m2…）；原生只允许安全字符，再交给网页按引用回放。
+    private func runNativeMenuAction(_ token: String) {
+        let range = token.range(of: "^[A-Za-z0-9_-]{1,40}$", options: .regularExpression)
+        guard range != nil else { return }
+        web.evaluateJavaScript(
+            "window.__irisNativeMenuAction && window.__irisNativeMenuAction('\(token)');",
             completionHandler: nil)
     }
 

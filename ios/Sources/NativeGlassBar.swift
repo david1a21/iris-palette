@@ -11,10 +11,13 @@ import UIKit
 /// - 栏的高度、副标题、显隐全部由 Web 侧按真实布局上报，外壳不猜尺寸。
 final class NativeGlassBar: UIView {
 
-    /// 回放 Web 按钮：参数为 DOM id（btnMenu / btnSimpleAll / btnSave）。
+    /// 回放 Web 按钮：参数为 DOM id（btnSimpleAll）。
+    /// 菜单 / 导出（tag 1 / 4）在 2.3.1 起改由系统 UIMenu 承载，见 installMenu。
     var onWebAction: ((String) -> Void)?
     /// 「换照片」：直接拉起原生选图（含实况配对）。
     var onPickPhotos: (() -> Void)?
+    /// 选中原生菜单中的某一项：参数是网页 build 时分配的临时 token。
+    var onMenuAction: ((String) -> Void)?
 
     private let subLabel = UILabel()
 
@@ -151,13 +154,104 @@ final class NativeGlassBar: UIView {
     }
 
     @objc private func handleTap(_ sender: UIButton) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         switch sender.tag {
-        case 1: onWebAction?("btnMenu")
-        case 2: onWebAction?("btnSimpleAll")
-        case 3: onPickPhotos?()
-        case 4: onWebAction?("btnSave")
-        default: break
+        case 2:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onWebAction?("btnSimpleAll")
+        case 3:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onPickPhotos?()
+        default:
+            // tag 1（功能菜单）/ 4（导出）由 UIMenu 主操作接管，不走点击回放。
+            break
+        }
+    }
+
+    // MARK: - 原生玻璃菜单（iOS 26 由 UIMenu 自动呈现 Liquid Glass）
+
+    struct MenuItem {
+        let token: String
+        let title: String
+        let subtitle: String?
+        let icon: String?
+        let disabled: Bool
+        let checked: Bool
+    }
+
+    struct MenuGroup {
+        let title: String?
+        let items: [MenuItem]
+    }
+
+    /// 把指定 tag 的按钮（1=功能菜单，4=导出）变成系统菜单入口。
+    /// loader 在菜单每次即将展开时异步返回最新分组，保证禁用态 / 副标题实时。
+    func installMenu(tag: Int,
+                     loader: @escaping (@escaping ([MenuGroup]) -> Void) -> Void) {
+        guard let button = viewWithTag(tag) as? UIButton else { return }
+        let deferred = UIDeferredMenuElement.uncached { [weak self] completion in
+            loader { groups in
+                guard let self = self else {
+                    completion([])
+                    return
+                }
+                completion(self.makeMenuElements(groups))
+            }
+        }
+        button.menu = UIMenu(title: "", children: [deferred])
+        button.showsMenuAsPrimaryAction = true
+    }
+
+    private func makeMenuElements(_ groups: [MenuGroup]) -> [UIMenuElement] {
+        var elements: [UIMenuElement] = []
+        for group in groups {
+            let actions: [UIAction] = group.items.map { item in
+                let image = UIImage(systemName: Self.symbolName(for: item.icon))
+                var attributes: UIMenuElement.Attributes = []
+                if item.disabled { attributes.insert(.disabled) }
+                let state: UIMenuElement.State = item.checked ? .on : .off
+
+                let action = UIAction(title: item.title,
+                                      image: image,
+                                      identifier: nil,
+                                      attributes: attributes,
+                                      state: state) { [weak self] _ in
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    self?.onMenuAction?(item.token)
+                }
+                if let subtitle = item.subtitle, !subtitle.isEmpty {
+                    action.subtitle = subtitle
+                }
+                return action
+            }
+
+            let title = group.title ?? ""
+            if title.isEmpty && groups.count == 1 {
+                elements.append(contentsOf: actions)
+            } else {
+                elements.append(UIMenu(title: title,
+                                       options: .displayInline,
+                                       children: actions))
+            }
+        }
+        return elements
+    }
+
+    /// 网页给出的语义图标键 → SF Symbols。未知键统一用圆点，不影响功能。
+    private static func symbolName(for key: String?) -> String {
+        switch key ?? "" {
+        case "undo": return "arrow.uturn.backward"
+        case "redo": return "arrow.uturn.forward"
+        case "reset": return "arrow.counterclockwise"
+        case "focus": return "viewfinder"
+        case "tone": return "paintpalette"
+        case "search": return "magnifyingglass"
+        case "camera": return "camera"
+        case "settings": return "gearshape"
+        case "photo": return "photo"
+        case "gif", "video": return "video"
+        case "studio", "exportSettings": return "slider.horizontal.3"
+        case "pair", "bundle": return "archivebox"
+        default: return "circle"
         }
     }
 }

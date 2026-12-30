@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.3.0">
+<meta name="iris-version" content="2.3.1">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -23053,8 +23053,8 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.3.0';             /* 页面版本：走 HTML 热更新，持续递增 */
-const IRIS_BUILD='2026-12-30';
+const IRIS_VERSION='2.3.1';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_BUILD='2026-12-31';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
 const IRIS_SOURCE_TAG='v1.0.1.8';        /* 最后一个 Release tag，此后不再发 tag */
@@ -37553,6 +37553,159 @@ try{ IrisAutosave.boot(); }catch(e){ console.warn('[IrisAutosave] 启动失败',
       var el = document.getElementById(id);
       if (el){ el.click(); return true; }
     } catch(e){}
+    return false;
+  };
+
+  /* ============================================================
+     v2.3.1 · 原生玻璃菜单桥
+     iOS 26 壳用 UIMenu 呈现「功能菜单 / 导出菜单」，网页只负责：
+     1) 打开前把现有菜单 DOM 序列化成结构（标题/副标题/禁用/选中/隐藏）；
+     2) 用户点选后按临时 token 回放对应菜单项的真实 click。
+     业务逻辑、快捷键、导出分支一律不在这里重写，避免和网页版分叉。
+     ============================================================ */
+  var menuRefs = {};
+  var menuSeq = 0;
+
+  function cleanText(s){ return (s || '').replace(/\s+/g, ' ').trim(); }
+
+  function menuToken(el){
+    menuSeq += 1;
+    var tk = 'm' + menuSeq;
+    menuRefs[tk] = el;
+    return tk;
+  }
+
+  function itemTitle(b){
+    var t = b.querySelector('b') || b.querySelector('span');
+    return cleanText(t ? t.textContent : b.textContent);
+  }
+
+  function itemSub(b){
+    var s = b.querySelector('small');
+    return s ? cleanText(s.textContent) : '';
+  }
+
+  /* 菜单容器本身是 display:none，不能用 offsetParent 判断单项隐藏；
+     只认 hidden 属性 / aria-hidden / 显式 inline display:none。 */
+  function isItemHidden(b){
+    if (b.hidden) return true;
+    if (b.getAttribute('aria-hidden') === 'true') return true;
+    return !!(b.style && b.style.display === 'none');
+  }
+
+  function menuIcon(kind, b){
+    var id = b.id || '';
+    var act = b.getAttribute('data-act') || '';
+    var spid = b.getAttribute('data-spid') || '';
+
+    if (kind === 'export'){
+      if (act === 'photo') return 'photo';
+      if (act === 'gif') return 'gif';
+      if (act === 'video') return 'video';
+      if (act === 'studio') return 'studio';
+      if (act === 'pair') return 'pair';
+      if (act === 'bundle') return 'bundle';
+      if (act === 'settings') return 'exportSettings';
+      return 'dot';
+    }
+    if (/UndoM/.test(id) || act === 'undo') return 'undo';
+    if (/RedoM/.test(id) || act === 'redo') return 'redo';
+    if (act === 'reset' || /Reset/.test(id)) return 'reset';
+    if (act === 'focus' || /Focus/.test(id)) return 'focus';
+    if (act === 'tone' || /SaveTone/.test(id)) return 'tone';
+    if (act === 'search') return 'search';
+    if (act === 'cam' || id === 'tbmCam') return 'camera';
+    if (spid === 'settings') return 'settings';
+    return 'dot';
+  }
+
+  function serializeItem(kind, b){
+    return {
+      token: menuToken(b),
+      title: itemTitle(b),
+      sub: itemSub(b),
+      icon: menuIcon(kind, b),
+      disabled: !!b.disabled ||
+                b.classList.contains('disabled') ||
+                b.getAttribute('aria-disabled') === 'true',
+      checked: b.classList.contains('on') ||
+               b.getAttribute('aria-checked') === 'true'
+    };
+  }
+
+  /* 功能菜单：按 DOM 里的 .tbm-title 分组，组内收集 .tbm-item / .tbm-page。
+     以后网页增删菜单项，只要沿用这些类名，原生菜单自动跟随，不必改壳。 */
+  function buildMainGroups(){
+    var root = document.getElementById('tbMenu');
+    var groups = [];
+    if (!root) return groups;
+
+    var cur = { title: '', items: [] };
+    groups.push(cur);
+
+    var kids = root.children;
+    for (var i = 0; i < kids.length; i++){
+      var node = kids[i];
+      if (node.classList.contains('tbm-title')){
+        cur = { title: cleanText(node.textContent), items: [] };
+        groups.push(cur);
+        continue;
+      }
+      var bs = node.querySelectorAll('.tbm-item,.tbm-page');
+      for (var j = 0; j < bs.length; j++){
+        if (isItemHidden(bs[j])) continue;
+        var it = serializeItem('main', bs[j]);
+        if (it.title) cur.items.push(it);
+      }
+    }
+    return groups.filter(function(g){ return g.items.length; });
+  }
+
+  function buildExportGroups(){
+    var root = document.getElementById('exportMenu');
+    var items = [];
+    if (root){
+      var bs = root.querySelectorAll('.em-item');
+      for (var j = 0; j < bs.length; j++){
+        if (isItemHidden(bs[j])) continue;
+        var it = serializeItem('export', bs[j]);
+        if (it.title) items.push(it);
+      }
+    }
+    return [{ title: '导出成品', items: items }];
+  }
+
+  /* 原生 UIDeferredMenuElement 展开时同步取最新状态；返回 JSON 字符串，
+     避免 WKWebView 对嵌套对象 / 布尔的桥接差异。 */
+  window.__irisNativeMenuBuild = function(kind){
+    menuRefs = {};
+    menuSeq = 0;
+    try {
+      if (kind === 'export'){
+        if (typeof refreshExportMenu === 'function'){
+          try { refreshExportMenu(); } catch(e){}
+        }
+        return JSON.stringify({ title: '导出成品', groups: buildExportGroups() });
+      }
+      if (kind === 'main'){
+        if (typeof camSyncTb === 'function'){
+          try { camSyncTb(); } catch(e){}
+        }
+        return JSON.stringify({ title: '', groups: buildMainGroups() });
+      }
+    } catch(e){
+      return JSON.stringify({ title: '', groups: [], error: String((e && e.message) || e) });
+    }
+    return JSON.stringify({ title: '', groups: [] });
+  };
+
+  /* 用户在原生菜单点选后，按 token 找到原 DOM 项并回放点击。
+     原 handler 自带关闭菜单 / 权限判断 / 导出分支，全部复用。 */
+  window.__irisNativeMenuAction = function(token){
+    var el = menuRefs[token];
+    if (el){
+      try { el.click(); return true; } catch(e){}
+    }
     return false;
   };
 
