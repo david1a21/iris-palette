@@ -112,8 +112,9 @@ final class NativeTabBar: UIView {
             button.tag = index
             button.accessibilityLabel = item.title
             applyStyle(to: button, item: item)
-            button.addTarget(self, action: #selector(handleTap(_:)), for: .touchUpInside)
             if item.id == "more", let loader = moreLoader {
+                // 「更多」只由系统 UIMenu 承载：不再挂 touchUpInside 回放，
+                // 否则点击会同时触发网页 .click()，闪出旧的 #moreMenu 网格。
                 let deferred = UIDeferredMenuElement.uncached { [weak self] completion in
                     loader { groups in
                         guard let self = self else { completion([]); return }
@@ -122,6 +123,8 @@ final class NativeTabBar: UIView {
                 }
                 button.menu = UIMenu(title: "", children: [deferred])
                 button.showsMenuAsPrimaryAction = true
+            } else {
+                button.addTarget(self, action: #selector(handleTap(_:)), for: .touchUpInside)
             }
             stack.addArrangedSubview(button)
         }

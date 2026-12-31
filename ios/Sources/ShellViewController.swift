@@ -674,9 +674,11 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
                     return
                 }
             }
+            // 取不到分组时也不要回放网页 more 点击：那会重新弹出旧的 #moreMenu 网格，
+            // 与原生菜单互相打架。网页桥保证至少有「搜索 / 设置」一组；真为空时菜单留空，
+            // 下次展开会通过 UIDeferredMenuElement 重新拉取。
+            NSLog("[iris] native more menu empty: %@", result as? String ?? "nil")
             completion([])
-            // 旧页面没有桥时，回放「更多」点击，展开网页面板，功能不丢。
-            DispatchQueue.main.async { self.runTabTap("more") }
         }
     }
 
