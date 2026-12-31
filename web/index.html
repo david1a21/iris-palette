@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.3.2">
+<meta name="iris-version" content="2.3.3">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -23053,7 +23053,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.3.2';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.3.3';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-31';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -37472,7 +37472,18 @@ try{ IrisAutosave.boot(); }catch(e){ console.warn('[IrisAutosave] 启动失败',
       'html[data-native-tab="on"] #tools{background:transparent !important;',
       '  border-bottom-color:transparent !important;box-shadow:none !important;}',
       'html[data-native-tab="on"] #tools .tool{opacity:0 !important;',
-      '  pointer-events:none !important;}'
+      '  pointer-events:none !important;}',
+      /* v2.3.3 缩放簇（.zoomctl 与按住对比 #cmp）：只透明化可见底色/文字/图标，
+         保留布局盒；原生玻璃与按钮按同一矩形覆盖。不关闭容器命中，便于遮挡探测，
+         真实触摸由位于上层的原生视图接管，程序化 click() 不受影响。 */
+      'html[data-native-zoom="on"] .zoomctl{background:transparent !important;',
+      '  border-color:transparent !important;box-shadow:none !important;}',
+      'html[data-native-zoom="on"] .zoomctl > *{background:transparent !important;',
+      '  border-color:transparent !important;color:transparent !important;}',
+      'html[data-native-zoom="on"] .zoomctl button:active{background:transparent !important;}',
+      'html[data-native-zoom="on"] #cmp{background:transparent !important;',
+      '  border-color:transparent !important;color:transparent !important;box-shadow:none !important;}',
+      'html[data-native-zoom="on"] #cmp::before{opacity:0 !important;}'
     ].join('\n');
     (document.head || html).appendChild(s);
   }
@@ -37554,6 +37565,7 @@ try{ IrisAutosave.boot(); }catch(e){ console.warn('[IrisAutosave] 启动失败',
       raf = 0;
       compute(false);
       computeTab(false);
+      computeZoom(false);
     });
   }
 
@@ -37824,12 +37836,268 @@ try{ IrisAutosave.boot(); }catch(e){ console.warn('[IrisAutosave] 启动失败',
     return false;
   };
 
+  /* ============================================================
+     v2.3.3 · 缩放簇原生玻璃镜像
+     .zoomctl（− / 百分比 / + / 适应 / 填满）与按住对比 #cmp。
+     窄屏时 #cmp 会被 append 进 .zoomctl 成为同一胶囊；简洁模式下
+     .zoomctl 隐藏但 #cmp 被移出独立保留，因此按“背景组 + 子项”分别上报。
+     普通键回放 click；对比键的长按 / 轻点由原生回灌 pointer 事件，
+     仍走 IrisSplit.bindCompareButton 原有判定，不重写手势。
+     ============================================================ */
+  var ZOOM_BTN_KEYS = ['zOut', 'zVal', 'zIn', 'zFit', 'zMode'];
+  var zoomLast = { en: null, sig: '' };
+
+  function zoomSupportedByShell(){ return window.__irisNativeZoomV === 1; }
+
+  function parseColor(str){
+    var s = (str || '').trim();
+    if (!s) return null;
+    var hx = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
+    if (hx){
+      var h = hx[1];
+      if (h.length === 3) h = h.split('').map(function(c){ return c + c; }).join('');
+      return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16),
+              parseInt(h.slice(4,6),16), 1];
+    }
+    var m = /rgba?\(([^)]+)\)/.exec(s);
+    var parts = m ? m[1].split(',')
+      : (/^[\d.\s,]+$/.test(s) ? s.split(',') : null);
+    if (!parts) return null;
+    var p = parts.map(function(v){ return parseFloat(v); });
+    if (p.length < 3 || isNaN(p[0]) || isNaN(p[1]) || isNaN(p[2])) return null;
+    return [Math.round(p[0]), Math.round(p[1]), Math.round(p[2]),
+            p[3] === undefined || isNaN(p[3]) ? 1 : p[3]];
+  }
+
+  function zoomVisible(el){
+    if (!el) return false;
+    var r = el.getBoundingClientRect();
+    // 百分比 span 等子项行高可能只有 14~16px，阈值不能按按钮高度卡。
+    if (r.width < 8 || r.height < 8) return false;
+    var cs = window.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' ||
+        parseFloat(cs.opacity || '1') < 0.1) return false;
+    return true;
+  }
+
+  function hitSelf(el){
+    var r = el.getBoundingClientRect();
+    var hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!(hit && (hit === el || el.contains(hit)));
+  }
+
+  function zoomItem(key, kind){
+    var el = document.getElementById(key);
+    if (!zoomVisible(el) || !hitSelf(el)) return null;
+    var r = el.getBoundingClientRect();
+    return {
+      key: key,
+      kind: kind,
+      x: Math.round(r.left), y: Math.round(r.top),
+      w: Math.round(r.width), h: Math.round(r.height),
+      text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
+      active: el.classList.contains('on')
+    };
+  }
+
+  function zoomBackground(key, el){
+    var r = el.getBoundingClientRect();
+    var cs = window.getComputedStyle(el);
+    return {
+      key: key,
+      x: Math.round(r.left), y: Math.round(r.top),
+      w: Math.round(r.width), h: Math.round(r.height),
+      radius: Math.round(parseFloat(cs.borderTopLeftRadius) || 0)
+    };
+  }
+
+  function computeZoom(force){
+    if (!ready) return;
+    var zoom = document.querySelector('.zoomctl');
+    var cmp = document.getElementById('cmp');
+    var en = false;
+    var backgrounds = [];
+    var items = [];
+    var fg = null, accent = null;
+
+    if (zoomSupportedByShell() && supportedForm()){
+      var zoomIn = !!(zoom && zoomVisible(zoom) && hitSelf(zoom));
+      var cmpInZoom = !!(cmp && zoom && cmp.parentElement === zoom);
+      var cmpOk = !!(cmp && zoomVisible(cmp) && (cmpInZoom ? zoomIn : hitSelf(cmp)));
+
+      if (zoomIn){
+        backgrounds.push(zoomBackground('zoom', zoom));
+        ZOOM_BTN_KEYS.forEach(function(k){
+          var it = zoomItem(k, k === 'zVal' ? 'label' : 'button');
+          if (it) items.push(it);
+        });
+        if (cmpInZoom && cmpOk){
+          var ci = zoomItem('cmp', 'hold');
+          if (ci) items.push(ci);
+        }
+      }
+
+      // 宽屏分离，或简洁模式下缩放条隐藏、对比键独立留在画面右下角。
+      if (cmp && !cmpInZoom && cmpOk){
+        backgrounds.push(zoomBackground('cmp', cmp));
+        var c2 = zoomItem('cmp', 'hold');
+        if (c2) items.push(c2);
+      }
+
+      en = backgrounds.length > 0 && items.length > 0;
+
+      // 颜色直接读主题自定义属性：我们自己的透明化规则会把 color 改成
+      // transparent，但不会改变 --accent / --sub，且能拿到当前皮肤 / 断点覆盖值。
+      var probe = document.getElementById('zMode') || zoom || cmp ||
+                  document.documentElement;
+      var pcs = window.getComputedStyle(probe);
+      fg = parseColor(pcs.getPropertyValue('--sub'));
+      accent = parseColor(pcs.getPropertyValue('--accent'));
+      if (!fg){
+        var zVal = document.getElementById('zVal');
+        if (zVal) fg = parseColor(window.getComputedStyle(zVal).color);
+      }
+      if (!accent){
+        var activeEl = document.querySelector('#zMode.on') ||
+                       document.querySelector('#cmp.on');
+        if (activeEl) accent = parseColor(window.getComputedStyle(activeEl).color);
+      }
+    }
+
+    if (en) html.setAttribute('data-native-zoom', 'on');
+    else html.removeAttribute('data-native-zoom');
+
+    var sig = JSON.stringify({
+      b: backgrounds.map(function(b){ return [b.key,b.x,b.y,b.w,b.h,b.radius]; }),
+      i: items.map(function(it){
+        return [it.key,it.x,it.y,it.w,it.h,it.text,it.active ? 1 : 0];
+      }),
+      fg: fg, ac: accent
+    });
+
+    if (!force && en === zoomLast.en && sig === zoomLast.sig) return;
+    zoomLast = { en: en, sig: sig };
+    post({
+      op: 'nativeZoomLayout',
+      enabled: en, vw: window.innerWidth,
+      backgrounds: backgrounds, items: items, fg: fg, accent: accent
+    });
+  }
+
+  window.__irisNativeZoomTap = function(key){
+    if (!/^[a-zA-Z]{1,12}$/.test(key || '')) return false;
+    var el = document.getElementById(key);
+    if (el){
+      try { el.click(); } catch(e){ return false; }
+      setTimeout(schedule, 70);
+      return true;
+    }
+    return false;
+  };
+
+  /* 对比键：原生按下 / 抬起时回灌同一组 PointerEvent，
+     网页 320ms 长按定时器与轻点 toggle 判定原样生效。 */
+  window.__irisNativeZoomHold = function(key, phase){
+    if (!/^[a-zA-Z]{1,12}$/.test(key || '')) return false;
+    var el = document.getElementById(key);
+    if (!el) return false;
+    try {
+      var r = el.getBoundingClientRect();
+      var type = phase === 'down' ? 'pointerdown'
+               : phase === 'cancel' ? 'pointercancel' : 'pointerup';
+      el.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, button: 0,
+        buttons: phase === 'down' ? 1 : 0,
+        pointerId: 1, pointerType: 'touch', isPrimary: true,
+        clientX: r.left + r.width / 2, clientY: r.top + r.height / 2
+      }));
+      return true;
+    } catch(e){ return false; }
+  };
+
+  /* ============================================================
+     v2.3.3 · 底部「更多」原生菜单
+     数据直接取自 TOOLS 分组；选择后复用 gotoTool / openCmd /
+     openSubPage / setSimple，不复制业务逻辑。
+     ============================================================ */
+  window.__irisNativeMoreBuild = function(){
+    try {
+      var groups = [];
+
+      if (window.SIMPLE_ON){
+        groups.push({ title: '', items: [{
+          token: 'simple-off',
+          title: '退出简洁模式 · 显示全部工具',
+          icon: 'simple', active: false
+        }]});
+      }
+
+      function toolGroup(title, ids){
+        var items = [];
+        ids.forEach(function(id){
+          var x = null;
+          if (typeof TOOLS !== 'undefined'){
+            for (var i = 0; i < TOOLS.length; i++){
+              if (TOOLS[i].id === id){ x = TOOLS[i]; break; }
+            }
+          }
+          if (!x) return;
+          var active = false;
+          try { active = (typeof tool !== 'undefined' && tool === id); } catch(e){}
+          items.push({ token: 'tool-' + id, title: x.name, icon: id, active: active });
+        });
+        if (items.length) groups.push({ title: title, items: items });
+      }
+
+      toolGroup('色彩进阶', ['local','grade','light','hsl','curve','bokeh']);
+      toolGroup('构图与输出', ['crop','presets']);
+
+      var pageCount = 27;
+      try { if (typeof SP_ENTRIES !== 'undefined' && SP_ENTRIES.length) pageCount = SP_ENTRIES.length; } catch(e){}
+      groups.push({ title: '独立页面', items: [
+        { token: 'cmd', title: '搜索 / 命令面板', icon: 'search', active: false },
+        { token: 'settings', title: '设置 · 全部 ' + pageCount + ' 页', icon: 'settings', active: false }
+      ]});
+
+      return JSON.stringify({ title: '更多工具', groups: groups });
+    } catch(e){
+      return JSON.stringify({ title: '更多工具', groups: [],
+                               error: String((e && e.message) || e) });
+    }
+  };
+
+  window.__irisNativeMoreAction = function(token){
+    if (!/^[a-z0-9-]{1,32}$/.test(token || '')) return false;
+    try {
+      try {
+        moreOpen = false;
+        if (typeof renderMoreMenu === 'function') renderMoreMenu();
+      } catch(e){}
+
+      if (token === 'cmd'){
+        if (typeof openCmd === 'function') openCmd();
+      } else if (token === 'settings'){
+        if (typeof openSubPage === 'function') openSubPage('settings');
+      } else if (token === 'simple-off'){
+        if (typeof setSimple === 'function') setSimple(false);
+      } else if (token.indexOf('tool-') === 0){
+        var id = token.slice(5);
+        if (/^[a-z0-9]{1,16}$/.test(id) && typeof gotoTool === 'function') gotoTool(id);
+      } else {
+        return false;
+      }
+      setTimeout(function(){ computeTab(true); computeZoom(true); }, 90);
+      return true;
+    } catch(e){ return false; }
+  };
+
   /* 原生壳应答：可以开始上报布局了。 */
   window.__irisNativeBarReady = function(){
     ready = true;
     injectCSS();
     compute(true);
     computeTab(true);
+    computeZoom(true);
   };
 
   function start(){
@@ -37852,6 +38120,34 @@ try{ IrisAutosave.boot(); }catch(e){ console.warn('[IrisAutosave] 启动失败',
           attributeFilter: ['class', 'data-tool-id']
         });
       } catch(e){}
+    }
+    var zoomEl = document.querySelector('.zoomctl');
+    var cmpEl = document.getElementById('cmp');
+    if (window.ResizeObserver){
+      [zoomEl, cmpEl].forEach(function(el){
+        if (el){ try { new ResizeObserver(schedule).observe(el); } catch(e){} }
+      });
+    }
+    if (window.MutationObserver){
+      [zoomEl, cmpEl].forEach(function(el){
+        if (el){
+          try {
+            new MutationObserver(schedule).observe(el, {
+              childList: true, subtree: true, characterData: true,
+              attributes: true, attributeFilter: ['class', 'style']
+            });
+          } catch(e){}
+        }
+      });
+      // 裁剪模式 / 简洁模式等开关挂在 #app 的 class 上。
+      var appEl = document.getElementById('app');
+      if (appEl){
+        try {
+          new MutationObserver(schedule).observe(appEl, {
+            attributes: true, attributeFilter: ['class', 'style']
+          });
+        } catch(e){}
+      }
     }
     window.addEventListener('resize', schedule, true);
     window.addEventListener('orientationchange', function(){

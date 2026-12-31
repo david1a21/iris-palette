@@ -29,6 +29,8 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
     private var tabTrailing: NSLayoutConstraint?
     private var tabHeight: NSLayoutConstraint?
 
+    private var zoomBar: NativeZoomBar?
+
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
     override var prefersHomeIndicatorAutoHidden: Bool { false }
 
@@ -81,6 +83,7 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
         installEdgeSwipe()
         setupGlassBar()
         setupTabBar()
+        setupZoomBar()
         liveBridge = LivePhotoBridge()
         liveExporter.webView = web
         liveExporter.onAlert = { [weak self] title, body in self?.alert(title, body) }
@@ -291,13 +294,15 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
             }
         case "nativeBarHello":
             web.evaluateJavaScript(
-                "window.__irisNativeBarV=2;window.__irisNativeTabV=1;" +
+                "window.__irisNativeBarV=3;window.__irisNativeTabV=1;window.__irisNativeZoomV=1;" +
                 "window.__irisNativeBarReady && window.__irisNativeBarReady();",
                 completionHandler: nil)
         case "nativeBarLayout":
             handleNativeBarLayout(body)
         case "nativeTabLayout":
             handleNativeTabLayout(body)
+        case "nativeZoomLayout":
+            handleNativeZoomLayout(body)
         default:
             break
         }
@@ -464,6 +469,12 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
         bar.onTap = { [weak self] toolId in
             self?.runTabTap(toolId)
         }
+        bar.moreLoader = { [weak self] done in
+            self?.loadMoreMenu(completion: done)
+        }
+        bar.onMoreAction = { [weak self] token in
+            self?.runMoreAction(token)
+        }
         view.addSubview(bar)
 
         // 位置 / 边距 / 高度全部跟随 Web 上报的 #tools 真实矩形。
@@ -542,10 +553,144 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
             completionHandler: nil)
     }
 
+    // MARK: - 原生玻璃缩放簇
+
+    private func setupZoomBar() {
+        let bar = NativeZoomBar()
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.isHidden = true
+        bar.alpha = 0
+        bar.onTap = { [weak self] key in self?.runZoomTap(key) }
+        bar.onHold = { [weak self] key, phase in self?.runZoomHold(key, phase: phase) }
+        view.addSubview(bar)
+        // 子视图按网页绝对坐标摆放，容器本身铺满安全区；空白处由 hitTest 穿透。
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+        ])
+        zoomBar = bar
+    }
+
+    private func handleNativeZoomLayout(_ body: [String: Any]) {
+        let enabled = (body["enabled"] as? Bool) ?? false
+        let vw = (body["vw"] as? NSNumber)?.doubleValue ?? 0
+        let scale = vw > 0 ? max(web.bounds.width / CGFloat(vw), 0.01) : 1
+
+        func scaled(_ value: Any?) -> CGFloat {
+            CGFloat((value as? NSNumber)?.doubleValue ?? 0) * scale
+        }
+        func color(_ value: Any?) -> UIColor? {
+            guard let arr = value as? [NSNumber], arr.count >= 3 else { return nil }
+            let alpha = arr.count >= 4 ? CGFloat(arr[3].doubleValue) : 1
+            return UIColor(red: CGFloat(arr[0].doubleValue) / 255.0,
+                           green: CGFloat(arr[1].doubleValue) / 255.0,
+                           blue: CGFloat(arr[2].doubleValue) / 255.0,
+                           alpha: alpha)
+        }
+
+        let backgrounds: [NativeZoomBar.Background] =
+            (body["backgrounds"] as? [[String: Any]] ?? []).map { d in
+                NativeZoomBar.Background(
+                    key: (d["key"] as? String) ?? "",
+                    x: scaled(d["x"]), y: scaled(d["y"]),
+                    w: scaled(d["w"]), h: scaled(d["h"]),
+                    radius: scaled(d["radius"]))
+            }
+        let items: [NativeZoomBar.Item] =
+            (body["items"] as? [[String: Any]] ?? []).map { d in
+                NativeZoomBar.Item(
+                    key: (d["key"] as? String) ?? "",
+                    kind: (d["kind"] as? String) ?? "button",
+                    x: scaled(d["x"]), y: scaled(d["y"]),
+                    w: scaled(d["w"]), h: scaled(d["h"]),
+                    text: (d["text"] as? String) ?? "",
+                    active: (d["active"] as? Bool) ?? false)
+            }
+        let foreground = color(body["fg"])
+        let accent = color(body["accent"])
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let bar = self.zoomBar else { return }
+            if enabled && !backgrounds.isEmpty && !items.isEmpty {
+                bar.update(backgrounds: backgrounds, items: items,
+                           foreground: foreground, accent: accent)
+                bar.isHidden = false
+                UIView.animate(withDuration: 0.18) { bar.alpha = 1 }
+            } else {
+                UIView.animate(withDuration: 0.15, animations: {
+                    bar.alpha = 0
+                }, completion: { _ in
+                    if self.zoomBar?.alpha == 0 { bar.isHidden = true }
+                })
+            }
+        }
+    }
+
+    private func runZoomTap(_ key: String) {
+        guard key.range(of: "^[a-zA-Z]{1,12}$", options: .regularExpression) != nil else { return }
+        web.evaluateJavaScript(
+            "window.__irisNativeZoomTap && window.__irisNativeZoomTap('\(key)');",
+            completionHandler: nil)
+    }
+
+    private func runZoomHold(_ key: String, phase: String) {
+        guard key.range(of: "^[a-zA-Z]{1,12}$", options: .regularExpression) != nil,
+              ["down", "up", "cancel"].contains(phase) else { return }
+        web.evaluateJavaScript(
+            "window.__irisNativeZoomHold && window.__irisNativeZoomHold('\(key)','\(phase)');",
+            completionHandler: nil)
+    }
+
+    // MARK: - 「更多」原生菜单
+
+    private func loadMoreMenu(completion: @escaping ([NativeTabBar.MoreGroup]) -> Void) {
+        web.evaluateJavaScript(
+            "window.__irisNativeMoreBuild ? window.__irisNativeMoreBuild() : ''"
+        ) { [weak self] result, _ in
+            guard let self = self else { completion([]); return }
+            if let json = result as? String,
+               let data = json.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let groups: [NativeTabBar.MoreGroup] =
+                    (obj["groups"] as? [[String: Any]] ?? []).map { g in
+                        let items: [NativeTabBar.MoreItem] =
+                            (g["items"] as? [[String: Any]] ?? []).compactMap { it in
+                                guard let token = it["token"] as? String,
+                                      let title = it["title"] as? String,
+                                      !title.isEmpty else { return nil }
+                                return NativeTabBar.MoreItem(
+                                    token: token, title: title,
+                                    icon: (it["icon"] as? String) ?? "",
+                                    active: (it["active"] as? Bool) ?? false)
+                            }
+                        return NativeTabBar.MoreGroup(
+                            title: g["title"] as? String, items: items)
+                    }
+                    .filter { !$0.items.isEmpty }
+                if !groups.isEmpty {
+                    completion(groups)
+                    return
+                }
+            }
+            completion([])
+            // 旧页面没有桥时，回放「更多」点击，展开网页面板，功能不丢。
+            DispatchQueue.main.async { self.runTabTap("more") }
+        }
+    }
+
+    private func runMoreAction(_ token: String) {
+        guard token.range(of: "^[a-z0-9-]{1,32}$", options: .regularExpression) != nil else { return }
+        web.evaluateJavaScript(
+            "window.__irisNativeMoreAction && window.__irisNativeMoreAction('\(token)');",
+            completionHandler: nil)
+    }
+
     /// 每次整页加载（含热更切换）后重新声明原生能力并请求一次布局。
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.evaluateJavaScript(
-            "window.__irisNativeBarV=2;window.__irisNativeTabV=1;" +
+            "window.__irisNativeBarV=3;window.__irisNativeTabV=1;window.__irisNativeZoomV=1;" +
             "window.__irisNativeBarReady&&window.__irisNativeBarReady();",
             completionHandler: nil)
     }

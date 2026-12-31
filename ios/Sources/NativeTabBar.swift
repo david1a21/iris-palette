@@ -17,6 +17,24 @@ final class NativeTabBar: UIView {
     /// 点选某个工具，参数为网页 `data-tool-id`（plate/filters/adjust/elements/more…）。
     var onTap: ((String) -> Void)?
 
+    // MARK: 「更多」原生分组菜单（v2.3.3）
+
+    struct MoreItem {
+        let token: String
+        let title: String
+        let icon: String
+        let active: Bool
+    }
+
+    struct MoreGroup {
+        let title: String?
+        let items: [MoreItem]
+    }
+
+    /// 每次展开时异步向网页索取最新分组；为 nil 时「更多」仍走普通点击回退。
+    var moreLoader: ((@escaping ([MoreGroup]) -> Void) -> Void)?
+    var onMoreAction: ((String) -> Void)?
+
     private let stack = UIStackView()
     private var items: [Item] = []
 
@@ -95,6 +113,16 @@ final class NativeTabBar: UIView {
             button.accessibilityLabel = item.title
             applyStyle(to: button, item: item)
             button.addTarget(self, action: #selector(handleTap(_:)), for: .touchUpInside)
+            if item.id == "more", let loader = moreLoader {
+                let deferred = UIDeferredMenuElement.uncached { [weak self] completion in
+                    loader { groups in
+                        guard let self = self else { completion([]); return }
+                        completion(self.makeMoreElements(groups))
+                    }
+                }
+                button.menu = UIMenu(title: "", children: [deferred])
+                button.showsMenuAsPrimaryAction = true
+            }
             stack.addArrangedSubview(button)
         }
     }
@@ -148,6 +176,51 @@ final class NativeTabBar: UIView {
         case "blur": return "circle.dashed"
         case "presets": return "square.stack"
         case "book": return "book"
+        default: return "circle"
+        }
+    }
+
+    // MARK: - 「更多」菜单
+
+    private func makeMoreElements(_ groups: [MoreGroup]) -> [UIMenuElement] {
+        var elements: [UIMenuElement] = []
+        for group in groups {
+            let actions: [UIAction] = group.items.map { item in
+                let action = UIAction(
+                    title: item.title,
+                    image: UIImage(systemName: Self.moreSymbol(for: item.icon)),
+                    state: item.active ? .on : .off) { [weak self] _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        self?.onMoreAction?(item.token)
+                    }
+                return action
+            }
+            let title = group.title ?? ""
+            if title.isEmpty && groups.count == 1 {
+                elements.append(contentsOf: actions)
+            } else {
+                elements.append(UIMenu(title: title,
+                                       options: .displayInline,
+                                       children: actions))
+            }
+        }
+        return elements
+    }
+
+    /// 「更多」面板里的工具 / 入口图标 → SF Symbols。
+    private static func moreSymbol(for key: String) -> String {
+        switch key {
+        case "local": return "circle.lefthalf.filled"
+        case "grade": return "circle.grid.3x3"
+        case "light": return "sun.max"
+        case "hsl": return "dial.medium"
+        case "curve": return "waveform.path"
+        case "bokeh": return "camera.aperture"
+        case "crop": return "crop"
+        case "presets": return "star"
+        case "search": return "magnifyingglass"
+        case "settings": return "gearshape"
+        case "simple": return "square.grid.2x2"
         default: return "circle"
         }
     }
