@@ -6,7 +6,7 @@
 <title>Iris 调色盘 · 语义感知的在线照片编辑器</title>
 <meta name="theme-color" content="#0b0b0d">
 <!-- 版本元数据：检查更新时远端只需读取文件头部即可比对，不必下载整份页面 -->
-<meta name="iris-version" content="2.3.3">
+<meta name="iris-version" content="2.3.4">
 <meta name="iris-build" content="2026-12-17">
 <meta name="iris-repo" content="david1a21/iris-palette">
 <meta name="description" content="Iris 调色盘：语义感知的二维色彩控制器。Tone × Color 两轴、端侧区域分割与肤色锁，500 款滤镜、78 套模板，支持照片 / 视频 / GIF 导出，纯前端不上传。">
@@ -23053,7 +23053,7 @@ function renderVideoPage(body){
    4) 断网、限流、404、旧版页面格式都有明确降级与提示，
       检查失败不影响任何编辑与导出功能。
    ============================================================ */
-const IRIS_VERSION='2.3.3';             /* 页面版本：走 HTML 热更新，持续递增 */
+const IRIS_VERSION='2.3.4';             /* 页面版本：走 HTML 热更新，持续递增 */
 const IRIS_BUILD='2026-12-31';
 const IRIS_CHANNEL='hot';                /* hot = HTML 热更新通道 */
 const IRIS_APP_BASELINE='1.0.1.8';       /* 最终安装包 / Release 版本，已冻结 */
@@ -30481,6 +30481,27 @@ function renderAboutPage(body){
       <div class="ab-meta">Tone × Color 两轴　/　端侧区域分割　/　肤色锁　/　非破坏编辑　/　照片不上传</div>
     </div>`;
   w.append(hero);
+
+  /* v2.3.4：仅 iOS 原生壳内显示玻璃桥接诊断，便于定位“原生层未接管”。 */
+  try {
+    var inIrisShell = !!(window.webkit && window.webkit.messageHandlers &&
+                         window.webkit.messageHandlers.iris);
+    if (inIrisShell && typeof window.__irisNativeDiag === 'function'){
+      var dg = window.__irisNativeDiag();
+      var dcard = document.createElement('div');
+      dcard.style.cssText = 'margin:14px 0;padding:12px 14px;border-radius:14px;' +
+        'background:rgba(127,127,127,.12);border:1px solid rgba(127,127,127,.22);';
+      var dtitle = document.createElement('div');
+      dtitle.textContent = '原生玻璃桥接状态（如界面未变化，请截图本卡片）';
+      dtitle.style.cssText = 'font-size:12px;opacity:.72;margin-bottom:8px;';
+      var dbody = document.createElement('div');
+      dbody.style.cssText = 'font:11px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;' +
+        'white-space:pre-wrap;word-break:break-all;opacity:.92;';
+      dbody.textContent = Object.keys(dg).map(function(k){ return k + ': ' + dg[k]; }).join('\n');
+      dcard.append(dtitle, dbody);
+      w.append(dcard);
+    }
+  } catch(e){}
 
   const doc=spEl('div','ab-doc'); w.append(doc);
   const toc=spEl('div','sp-toc ab-toc');
@@ -38091,6 +38112,60 @@ try{ IrisAutosave.boot(); }catch(e){ console.warn('[IrisAutosave] 启动失败',
     } catch(e){ return false; }
   };
 
+  /* 只读诊断：真机「关于」页展示，定位“原生玻璃未接管”到底卡在哪一环。
+     不改变任何状态、不回放点击；命中元素只取标签/id/前两个 class。 */
+  window.__irisNativeDiag = function(){
+    function hitInfo(el){
+      try {
+        var r = el.getBoundingClientRect();
+        var h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (!h) return 'null';
+        var s = h.tagName ? h.tagName.toLowerCase() : 'node';
+        if (h.id) s += '#' + h.id;
+        if (h.className && typeof h.className === 'string'){
+          var cs = h.className.replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join('.');
+          if (cs) s += '.' + cs;
+        }
+        return s;
+      } catch(e){ return 'err'; }
+    }
+    function box(el){
+      if (!el) return 'none';
+      var r = el.getBoundingClientRect();
+      var cs = window.getComputedStyle(el);
+      return Math.round(r.width) + 'x' + Math.round(r.height) +
+        ' disp=' + cs.display + ' op=' + parseFloat(cs.opacity || '1');
+    }
+    var d = {};
+    d.bridge = bridge() ? 'yes' : 'no';
+    d.ready = ready ? 'yes' : 'no';
+    d.versions = 'bar=' + (window.__irisNativeBarV || 0) +
+      ' tab=' + (window.__irisNativeTabV || 0) +
+      ' zoom=' + (window.__irisNativeZoomV || 0);
+    d.viewport = window.innerWidth + 'x' + window.innerHeight;
+    d.form = supportedForm() ? 'ok' : 'unsupported';
+    d.attrs = 'ui=' + (html.getAttribute('data-ui') || '-') +
+      ' cam=' + (html.getAttribute('data-cam') || '-') +
+      ' toolpos=' + (html.getAttribute('data-toolpos') || '-') +
+      ' simple=' + (html.getAttribute('data-simple') || '-');
+    var bar = document.querySelector('.topbar');
+    d.topbar = bar ? ((last.en ? 'glass-on' : 'web') + ' ' + box(bar) + ' hit=' + hitInfo(bar)) : 'missing';
+    var tools = document.getElementById('tools');
+    if (tools){
+      var app = document.getElementById('app');
+      d.tabbar = (tabLast.en ? 'glass-on' : 'web') + ' ' + box(tools) +
+        (app && app.classList.contains('dock-off') ? ' [dock-off]' : '') +
+        ' hit=' + hitInfo(tools);
+    } else d.tabbar = 'missing';
+    var zoom = document.querySelector('.zoomctl');
+    var cmp = document.getElementById('cmp');
+    d.zoom = (zoomLast.en ? 'glass-on' : 'web') +
+      ' zoom[' + box(zoom) + ']' +
+      ' cmp[' + (cmp ? ('parent=' + ((cmp.parentElement && cmp.parentElement.className) || '-') +
+        ' hit=' + hitInfo(cmp)) : 'none') + ']';
+    return d;
+  };
+
   /* 原生壳应答：可以开始上报布局了。 */
   window.__irisNativeBarReady = function(){
     ready = true;
@@ -38103,6 +38178,14 @@ try{ IrisAutosave.boot(); }catch(e){ console.warn('[IrisAutosave] 启动失败',
   function start(){
     injectCSS();
     post({ op: 'nativeBarHello' });
+    /* 真机偶发首次消息 / didFinish 注入早于桥就绪：未收到 Ready 前有限重发，
+       收到后立即停止；Ready 本身幂等，重复调用只会重算一次布局。 */
+    var helloTries = 0;
+    var helloTimer = window.setInterval(function(){
+      if (ready || helloTries >= 8){ window.clearInterval(helloTimer); return; }
+      helloTries += 1;
+      post({ op: 'nativeBarHello' });
+    }, 600);
 
     var bar = document.querySelector('.topbar');
     if (window.ResizeObserver && bar){
