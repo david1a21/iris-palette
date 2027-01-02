@@ -417,7 +417,7 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
                 token: IrisStyleExport.menuToken,
                 title: "HEIC 风格注入（实验）",
                 subtitle: on
-                    ? "已开启：导出照片时自动写入风格数据"
+                    ? "已开启：照片与实况导出时自动写入风格数据"
                     : "已关闭：按原格式与全分辨率保存",
                 icon: nil,
                 disabled: false,
@@ -734,11 +734,29 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
 
         // 页面导出的「实况配对素材」是 ZIP：封面 + 视频，直接写成原生 Live Photo。
         // 不靠 mime 判断——页面造包时可能不带类型，按文件头 PK\x03\x04 才稳。
-        if isZipFile(url), LivePhotoExport.saveIfPair(zipURL: url, completion: { [weak self] ok in
-            if !ok { self?.alert("实况保存失败", "相册可能拒绝了这条写入，试试重新导出一次。") }
-        }) {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            return
+        if isZipFile(url) {
+            let hud = IrisExportHUD.show(
+                on: self,
+                text: IrisStyleExport.isEnabled ? "正在写入实况摄影风格…" : "正在保存实况…")
+            let handled = LivePhotoExport.saveIfPair(zipURL: url) { [weak self] ok in
+                DispatchQueue.main.async {
+                    let showError = {
+                        if !ok {
+                            self?.alert("实况保存失败", "相册可能拒绝了这条写入，试试重新导出一次。")
+                        }
+                    }
+                    if let hud {
+                        hud.hide(completion: showError)
+                    } else {
+                        showError()
+                    }
+                }
+            }
+            if handled {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                return
+            }
+            hud?.hide {}
         }
 
         let isImage = s.mime.hasPrefix("image/")

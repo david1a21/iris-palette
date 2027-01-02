@@ -141,18 +141,37 @@ enum LivePhotoExport {
                 return text
             }
 
-            func addToLibrary(_ videoURL: URL, _ vName: String) {
+            func addToLibrary(_ photoURL: URL, _ photoName: String,
+                              _ videoURL: URL, _ vName: String) {
                 PHPhotoLibrary.shared().performChanges({
                     let req = PHAssetCreationRequest.forAsset()
                     let po = PHAssetResourceCreationOptions()
-                    po.originalFilename = photoNameToUse
-                    req.addResource(with: .photo, fileURL: photoToUse, options: po)
+                    po.originalFilename = photoName
+                    req.addResource(with: .photo, fileURL: photoURL, options: po)
                     let vo = PHAssetResourceCreationOptions()
                     vo.originalFilename = vName
                     req.addResource(with: .pairedVideo, fileURL: videoURL, options: vo)
                 }) { ok, error in
                     if !ok { lastError = error?.localizedDescription ?? "相册拒绝了这条资源" }
                     DispatchQueue.main.async { completion?(ok) }
+                }
+            }
+
+            /// 注入开关开启时，先按 Palettify 同款链路移植静帧风格并补齐配对视频风格轨，
+            /// 再以同一请求写入；关闭时完全保持原有实况保存行为。
+            func finishPair(_ finalVideo: URL, _ finalName: String) {
+                guard IrisStyleExport.isEnabled else {
+                    addToLibrary(photoToUse, photoNameToUse, finalVideo, finalName)
+                    return
+                }
+                lastContext += "｜正在注入实况风格"
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let pair = IrisLivePhotoStyle.enhance(
+                        photo: photoToUse, video: finalVideo, identifier: identifier)
+                    if let note = pair.note { lastContext += "｜\(note)" }
+                    DispatchQueue.main.async {
+                        addToLibrary(pair.photoURL, photoNameToUse, pair.videoURL, finalName)
+                    }
                 }
             }
 
@@ -167,7 +186,7 @@ enum LivePhotoExport {
                     }
                     let still = rawPixelSize(photoToUse)
                     lastContext = "静帧 \(Int(still.width))×\(Int(still.height))｜\(movieInfo(out))｜\(preflight(out))"
-                    addToLibrary(out, (videoName as NSString).deletingPathExtension + ".mov")
+                    finishPair(out, (videoName as NSString).deletingPathExtension + ".mov")
                 }
             } else {
                 ensureMov(video: video, originalName: videoName) { mov, movName, err in
@@ -176,12 +195,11 @@ enum LivePhotoExport {
                         DispatchQueue.main.async { completion?(false) }
                         return
                     }
-                    addToLibrary(mov, movName)
+                    finishPair(mov, movName)
                 }
             }
         }
     }
-
     /// 动态只按静态帧的长宽比重绘，长边封顶 1440 —— 和 iPhone 自己拍的实况一致
     /// （静帧 4032×3024、动态 1440×1080）。按原图尺寸全量重编码会把内存顶爆。
     /// 让系统自己判断这条「图 + 动态」能不能组成实况，比我们自己猜准得多。
