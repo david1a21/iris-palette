@@ -157,20 +157,50 @@ enum LivePhotoExport {
                 }
             }
 
-            /// 注入开关开启时，先按 Palettify 同款链路移植静帧风格并补齐配对视频风格轨，
-            /// 再以同一请求写入；关闭时完全保持原有实况保存行为。
-            func finishPair(_ finalVideo: URL, _ finalName: String) {
+            /// 注入开关开启时，先按 Palettify 同款链路成套移植静帧风格与视频风格轨，
+            /// 再以同一请求写入；任一部件不完整都回退到未注入的原始配对，绝不保存半成品。
+            /// - Parameter normalized: 视频是否已经过 `LivePhotoMovie.wrap`（moov 在末尾、
+            ///   带 content identifier 与 still-image-time）。逐帧录制路径已规范化；普通网页
+            ///   ZIP 视频需要在注入前补一次规范化，否则风格轨 box 写入会因容器结构不符而失败。
+            func finishPair(_ finalVideo: URL, _ finalName: String, normalized: Bool) {
                 guard IrisStyleExport.isEnabled else {
                     addToLibrary(photoToUse, photoNameToUse, finalVideo, finalName)
                     return
                 }
                 lastContext += "｜正在注入实况风格"
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let pair = IrisLivePhotoStyle.enhance(
-                        photo: photoToUse, video: finalVideo, identifier: identifier)
-                    if let note = pair.note { lastContext += "｜\(note)" }
-                    DispatchQueue.main.async {
-                        addToLibrary(pair.photoURL, photoNameToUse, pair.videoURL, finalName)
+
+                func runStyle(_ readyVideo: URL) {
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let pair = IrisLivePhotoStyle.enhance(
+                            photo: photoToUse, video: readyVideo, identifier: identifier)
+                        DispatchQueue.main.async {
+                            if pair.injected {
+                                lastContext += "｜实况风格与视频轨已成套写入"
+                                addToLibrary(pair.photoURL, photoNameToUse,
+                                             pair.videoURL, finalName)
+                            } else {
+                                // 成套注入失败：静帧与视频都回到开关关闭时的原始资源，
+                                // 保证相册编辑可用，而不是留下元数据错配的损坏实况。
+                                lastContext += "｜\(pair.note ?? "注入未完成，已回退普通实况")"
+                                addToLibrary(photoToUse, photoNameToUse, finalVideo, finalName)
+                            }
+                        }
+                    }
+                }
+
+                if normalized {
+                    runStyle(finalVideo)
+                } else {
+                    LivePhotoMovie.wrap(video: finalVideo, identifier: identifier,
+                                        targetSize: pixelSize(photoToUse)) { wrapped in
+                        DispatchQueue.main.async {
+                            if let wrapped {
+                                runStyle(wrapped)
+                            } else {
+                                lastContext += "｜实况规范化失败，按普通实况保存"
+                                addToLibrary(photoToUse, photoNameToUse, finalVideo, finalName)
+                            }
+                        }
                     }
                 }
             }
@@ -186,7 +216,8 @@ enum LivePhotoExport {
                     }
                     let still = rawPixelSize(photoToUse)
                     lastContext = "静帧 \(Int(still.width))×\(Int(still.height))｜\(movieInfo(out))｜\(preflight(out))"
-                    finishPair(out, (videoName as NSString).deletingPathExtension + ".mov")
+                    finishPair(out, (videoName as NSString).deletingPathExtension + ".mov",
+                               normalized: true)
                 }
             } else {
                 ensureMov(video: video, originalName: videoName) { mov, movName, err in
@@ -195,7 +226,7 @@ enum LivePhotoExport {
                         DispatchQueue.main.async { completion?(false) }
                         return
                     }
-                    finishPair(mov, movName)
+                    finishPair(mov, movName, normalized: false)
                 }
             }
         }
