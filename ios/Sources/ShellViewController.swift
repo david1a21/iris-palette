@@ -371,7 +371,10 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
             if let json = result as? String,
                let data = json.data(using: .utf8),
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                let groups = Self.parseMenuGroups(obj)
+                var groups = Self.parseMenuGroups(obj)
+                if kind == "export" {
+                    groups.append(Self.heicInjectMenuGroup())
+                }
                 if !groups.isEmpty {
                     completion(groups)
                     return
@@ -406,10 +409,36 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
         .filter { !$0.items.isEmpty }
     }
 
+    /// 导出菜单末尾的原生开关：控制保存时是否尝试 HEIC 摄影风格注入。
+    private static func heicInjectMenuGroup() -> NativeGlassBar.MenuGroup {
+        let on = IrisStyleExport.isEnabled
+        return NativeGlassBar.MenuGroup(title: "摄影风格", items: [
+            NativeGlassBar.MenuItem(
+                token: IrisStyleExport.menuToken,
+                title: "HEIC 风格注入（实验）",
+                subtitle: on
+                    ? "已开启：导出照片时自动写入风格数据"
+                    : "已关闭：按原格式与全分辨率保存",
+                icon: nil,
+                disabled: false,
+                checked: on)
+        ])
+    }
+
     /// token 由网页生成（m1、m2…）；原生只允许安全字符，再交给网页按引用回放。
     private func runNativeMenuAction(_ token: String) {
         let range = token.range(of: "^[A-Za-z0-9_-]{1,40}$", options: .regularExpression)
         guard range != nil else { return }
+
+        // 原生自己的导出开关，不回传网页。
+        if token == IrisStyleExport.menuToken {
+            let enabled = !IrisStyleExport.isEnabled
+            IrisStyleExport.setEnabled(enabled)
+            UINotificationFeedbackGenerator()
+                .notificationOccurred(enabled ? .success : .warning)
+            return
+        }
+
         web.evaluateJavaScript(
             "window.__irisNativeMenuAction && window.__irisNativeMenuAction('\(token)');",
             completionHandler: nil)
@@ -714,9 +743,44 @@ final class ShellViewController: UIViewController, WKScriptMessageHandler, WKNav
 
         let isImage = s.mime.hasPrefix("image/")
         let isVideo = s.mime.hasPrefix("video/")
+        if isImage && IrisStyleExport.isEnabled {
+            exportImageWithOptionalInjection(url)
+            return
+        }
         if isImage || isVideo { saveToPhotos(url, isVideo: isVideo) }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         share(url)
+    }
+
+    /// 开启「HEIC 风格注入」后，图片先在后台做风格容器移植；不支持或失败都回退原文件，
+    /// 保证网页导出的成品一定能存相册 / 分享。
+    private func exportImageWithOptionalInjection(_ url: URL) {
+        let hud = IrisExportHUD.show(on: self, text: "正在写入摄影风格…")
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = IrisStyleExport.injectIfPossible(source: url)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                hud?.hide {
+                    switch result {
+                    case .success(let injectedURL?):
+                        self.saveToPhotos(injectedURL, isVideo: false)
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        self.share(injectedURL)
+                    case .success(nil):
+                        // PNG / WebP 等不做风格注入的类型，按原文件保存分享。
+                        self.saveToPhotos(url, isVideo: false)
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        self.share(url)
+                    case .failure:
+                        self.saveToPhotos(url, isVideo: false)
+                        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                        self.share(url)
+                    }
+                }
+            }
+        }
     }
 
     private func isZipFile(_ url: URL) -> Bool {

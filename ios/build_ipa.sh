@@ -27,13 +27,18 @@ rm -rf Build
 mkdir -p "Build/Payload/${APP_NAME}.app"
 
 echo "==> 编译（arm64 / iOS 16.0）"
+# 递归收集 Sources（StylePort 摄影风格注入核心在子目录）；路径无空格。
+SWIFT_FILES=$(find Sources -name '*.swift' -type f | sort)
 xcrun -sdk iphoneos swiftc \
   -target arm64-apple-ios16.0 \
   -parse-as-library \
   -O -wmo \
   -framework UIKit -framework WebKit -framework Photos \
+  -framework ImageIO -framework CoreGraphics -framework UniformTypeIdentifiers \
+  -framework Vision -framework CoreImage -framework AVFoundation \
+  -framework CoreVideo -framework VideoToolbox \
   -o "Build/Payload/${APP_NAME}.app/${APP_NAME}" \
-  Sources/*.swift
+  $SWIFT_FILES
 echo "    $(du -h "Build/Payload/${APP_NAME}.app/${APP_NAME}" | cut -f1)"
 
 echo "==> 装资源"
@@ -45,6 +50,8 @@ cp Resources/LaunchImage.png           "$APP/LaunchImage.png"
 cp Resources/Icons/*.png               "$APP/"
 # 端侧 AI 人像分割模型（MediaPipe Selfie Segmentation），随包内置、离线可用
 if [ -d Resources/ml ]; then cp -R Resources/ml "$APP/ml"; fi
+# 摄影风格注入所需的 donor 容器模板（StylePorter）
+if [ -d Resources/Profiles ]; then cp -R Resources/Profiles "$APP/Profiles"; fi
 
 echo "==> 校验 Info.plist"
 plutil -lint "$APP/Info.plist"
