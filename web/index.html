@@ -35466,7 +35466,7 @@ function buildPresets(p){
     return d;
   };
   s4.append(mk('尺寸倍率',[[.25,'25%'],[.5,'50%'],[1,'100%'],[2,'200%']],state.exportScale,v=>state.exportScale=v));
-  s4.append(mk('最长边上限',[[2048,'2048'],[4096,'4096'],[6000,'6000']],state.exportMax,v=>state.exportMax=v));
+  s4.append(mk('最长边上限',[[2048,'2048'],[4096,'4096'],[6000,'6000'],[8192,'8192']],state.exportMax,v=>state.exportMax=v));
   s4.append(mk('格式',[['image/png','PNG 无损'],['image/jpeg','JPG 通用'],['image/webp','WebP 更小']],state.exportFormat,v=>state.exportFormat=v));
   if(state.exportFormat!=='image/png')
     s4.append(slider('exportQuality','压缩质量（JPG / WebP）',.3,1,.01,'%',.92));

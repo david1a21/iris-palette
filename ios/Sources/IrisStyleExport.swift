@@ -1,12 +1,12 @@
 import UIKit
 import ImageIO
-import UniformTypeIdentifiers
 
 /// Iris 导出成品 → 苹果摄影风格 HEIC 的可选注入链路。
 ///
-/// 网页导出的是已经重渲染的位图，原 HEIC 的 HDR/分块结构与新像素不再匹配，因此走
-/// `RasterImport.convertedForPort` 重建标准 iPhone 形态 HEIC（受 donor 模板网格约束，
-/// 约 12MP），再以 converted/SDR 实验路径调用 `StylePorter` 写入摄影风格数据。
+/// 网页导出的是已经重渲染的位图（默认 PNG），原 HEIC 的 HDR/分块结构与新像素不再匹配，
+/// 因此走 `RasterImport.convertedForPort` 重建 iPhone 形态 HEIC，再以 converted/SDR
+/// 实验路径调用 `StylePorter` 写入摄影风格数据。主图分块预算已按独立 App 放宽到
+/// 8192 长边（见 `RasterImport.maxTiles`），风格 delta 网格本身仍是独立低分辨率网格。
 /// 任何一步不适用或失败都返回 nil / 抛错，由调用方回退到原始导出文件，绝不丢图。
 enum IrisStyleExport {
     /// 持久化开关：开启后每次导出照片自动尝试注入；关闭时完全保持原有全分辨率保存。
@@ -22,19 +22,19 @@ enum IrisStyleExport {
         UserDefaults.standard.set(on, forKey: defaultsKey)
     }
 
-    /// 仅对 JPEG / HEIC / HEIF 照片尝试注入；PNG（截图、透明合成）、WebP 等返回 nil，
-    /// 由调用方按原格式保存。必须在后台线程调用（编码与风格移植较重）。
+    /// 对任意 ImageIO 可解码的导出图（含 Iris 默认 PNG、JPEG、WebP）尝试注入；
+    /// 无法解码或移植失败时由调用方按原文件保存。必须在后台线程调用（高分辨率编码较重）。
     static func injectIfPossible(source url: URL) -> Result<URL?, Error> {
         do {
             let data = try Data(contentsOf: url)
-            guard let uti = imageUTI(data), isPhotographicUTI(uti) else {
-                NSLog("[iris] inject skip: not a photographic JPEG/HEIC (%@)",
-                      imageUTI(data) ?? "unknown")
+            // Iris 网页默认导出 PNG（也可能是 JPEG/WebP）。不再按格式跳过：只要 ImageIO
+            // 能解码，就交给 RasterImport 重建成可移植 HEIC；它内部对已是可移植的原生
+            // HEIC 会返回 nil。解码/移植失败由外层 catch 回退原文件。
+            guard imageUTI(data) != nil else {
+                NSLog("[iris] inject skip: not a decodable image")
                 return .success(nil)
             }
 
-            // convertedForPort 会把任意位图重建成 donor 匹配的 iPhone 形态 HEIC；
-            // 若原图本身已是可移植 HEIC，它可能返回 nil，此时直接尝试原始数据。
             let portData: Data
             let converted: Bool
             if let rebuilt = try RasterImport.convertedForPort(
@@ -42,12 +42,10 @@ enum IrisStyleExport {
             ) {
                 portData = rebuilt
                 converted = true
-            } else if UTType(uti)?.conforms(to: .heic) == true
-                        || UTType(uti)?.conforms(to: .heif) == true {
+            } else {
+                // 仅当原图本身就是可直接移植的 HEIC 时 convertedForPort 才返回 nil。
                 portData = data
                 converted = false
-            } else {
-                return .success(nil)
             }
 
             // 与 Palettify Share 扩展的“任意图”生产路径一致：converted/SDR，
@@ -77,13 +75,6 @@ enum IrisStyleExport {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let type = CGImageSourceGetType(source) else { return nil }
         return type as String
-    }
-
-    private static func isPhotographicUTI(_ uti: String) -> Bool {
-        guard let type = UTType(uti) else { return false }
-        return type.conforms(to: .jpeg)
-            || type.conforms(to: .heic)
-            || type.conforms(to: .heif)
     }
 }
 

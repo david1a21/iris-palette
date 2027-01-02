@@ -9,7 +9,11 @@ import UniformTypeIdentifiers
 /// Each tile and the thumbnail are encoded by the system's own HEIC encoder, and their HEVC
 /// data and colour description are lifted into one grid file with a minimal Apple Exif.
 public enum RasterImport {
-    static let maxTiles = 48
+    // Iris 是独立 App（非内存受限的 Share 扩展），网页导出最长边最高放到 8192：
+    // 8192×6144 按 512px 分块为 16×12=192 块，200 可覆盖 48MP(8064×6048) 原图。
+    // 仅在用户手动开启风格注入时使用；块越多编码越慢、峰值内存越高，旧设备若 jetsam
+    // 需把该预算调回（注入失败的 do/catch 只能捕获抛错，抓不到系统杀进程）。
+    static let maxTiles = 200
     static let thumbnailEdge = 416
 
     /// A picture the porter can't take as it is (JPEG, PNG, a screenshot, a HEIC from another
